@@ -212,45 +212,26 @@ CgiProcess::LaunchResult CgiProcess::launch(const std::string& executable,
         closeParentEndsInChild();
         // Duplicate source descriptors above stdio before dup2: this also
         // handles a server launched with stdin or stdout initially closed.
-        int input = fcntl(stdin_pipe_[0], F_DUPFD, 3);
-        int failure = input < 0 ? errno : 0;
-        int output = fcntl(stdout_pipe_[1], F_DUPFD, 3);
-        if (output < 0 && failure == 0)
-            failure = errno;
-        int errorFd = fcntl(exec_error_pipe_[1], F_DUPFD, 3);
-        if (errorFd < 0 && failure == 0)
-            failure = errno;
-        if (input < 0 || output < 0 || errorFd < 0) {
-            if (errorFd >= 0) 
-                write(errorFd, &failure, sizeof(failure));
-            else 
-                write(exec_error_pipe_[1], &failure, sizeof(failure));
-            std::terminate();
-        }
+        const int input = fcntl(stdin_pipe_[0], F_DUPFD, 3);
+        const int output = fcntl(stdout_pipe_[1], F_DUPFD, 3);
+        const int errorFd = fcntl(exec_error_pipe_[1], F_DUPFD, 3);
+        // Keep a CLOEXEC writer above standard descriptors.
+        if (input < 0 || output < 0 || errorFd < 0 || !setCloseOnExec(errorFd))
+            std::exit(EXIT_FAILURE);
         closeFd(stdin_pipe_[0]);
         closeFd(stdout_pipe_[1]);
         closeFd(exec_error_pipe_[1]);
-        // F_DUPFD does not preserve FD_CLOEXEC; restore it for the error pipe.
-        const int flags = fcntl(errorFd, F_GETFD);
-        if (flags == -1 || fcntl(errorFd, F_SETFD, flags | FD_CLOEXEC) == -1 ||
-            dup2(input, STDIN_FILENO) == -1 ||
-            dup2(output, STDOUT_FILENO) == -1) {
-            failure = errno;
-            write(errorFd, &failure, sizeof(failure));
-            std::terminate();
-        }
+        if (dup2(input, STDIN_FILENO) == -1 ||
+            dup2(output, STDOUT_FILENO) == -1)
+            std::exit(EXIT_FAILURE);
         close(input);
         close(output);
         // Change only the child directory, after descriptor setup.
-        if (!workingDirectory.empty() && chdir(workingDirectory.c_str()) == -1) {
-            failure = errno;
-            write(errorFd, &failure, sizeof(failure));
-            std::terminate();
-        }
+        if (!workingDirectory.empty() && chdir(workingDirectory.c_str()) == -1)
+            std::exit(EXIT_FAILURE);
         execve(executable.c_str(), argv, envp);
-        failure = errno;
-        write(errorFd, &failure, sizeof(failure));
-        std::terminate();
+        // No unpolled write: the parent observes EOF and the exit status.
+        std::exit(EXIT_FAILURE);
     }
     closeChildEndsInParent();
     markRunning(child);
