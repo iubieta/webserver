@@ -71,13 +71,13 @@ std::string CgiEnvironmentBuilder::headerVariableName(const std::string& header)
     for (size_t i = 0; i < header.size(); ++i) {
         const unsigned char c = static_cast<unsigned char>(header[i]);
         if (c >= 'a' && c <= 'z') 
-            name += static_cast<char>(c - 'a' + 'A');
+            name = name + static_cast<char>(c - 'a' + 'A');
         else if (c >= 'A' && c <= 'Z') 
-            name += static_cast<char>(c);
+            name = name + static_cast<char>(c);
         else if (c >= '0' && c <= '9') 
-            name += static_cast<char>(c);
+            name = name + static_cast<char>(c);
         else if (c == '-') 
-            name += '_';
+            name = name + '_';
         else 
             return "";
     }
@@ -176,7 +176,7 @@ CgiEnvironmentBuilder::Error CgiEnvironmentBuilder::build(const Request& request
             {"SERVER_PROTOCOL", request.getVersion()},
             {"REQUEST_METHOD", request.getMethod()},
             {"SCRIPT_NAME", decision.getCgiScriptName()},
-            {"QUERY_STRING", request.getQuery()},
+            {"QUERY_STRING", cgiRawQuery(request)},
             {"SERVER_NAME", server.getServerName()},
             {"SERVER_PORT", port.str()},
             {"SERVER_SOFTWARE", "webserv"}

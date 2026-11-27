@@ -4,6 +4,7 @@ CgiLaunchData::CgiLaunchData()
     : environmentBuilder_(), execArguments_(),
       environmentError_(CgiEnvironmentBuilder::CGI_ENV_OK),
       argumentsError_(CgiExecArguments::CGI_ARGS_OK) {}
+
 CgiLaunchData::~CgiLaunchData() {}
 
 // Invalidate both pointer arrays and discard any previous request data.
@@ -26,7 +27,7 @@ CgiLaunchData::Error CgiLaunchData::build( const Request& request, const Decisio
     }
 
     argumentsError_ = execArguments_.build(decision.getCgiInterpreter(),
-        decision.getDiskPath(), request.getMethod(), request.getQuery(),
+        decision.getDiskPath(), request.getMethod(), cgiRawQuery(request),
         environmentBuilder_.getVariables());
     if (argumentsError_ != CgiExecArguments::CGI_ARGS_OK) {
         execArguments_.clear();
