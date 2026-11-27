@@ -48,20 +48,115 @@ static bool forbidden(const std::string& n) {
         n == "upgrade" || n == "trailer" || n == "te" || n == "proxy-connection";
 }
 
-static bool absoluteUri(const std::string& s) {
-    const std::size_t p = s.find(':');
-    if (p == std::string::npos || p == 0) 
-        return false;
+// Consume a nonempty MIME token.
+static bool mimeToken(const std::string& s, std::size_t& pos) {
+    const std::size_t start = pos;
+    while (pos < s.size() && token(s[pos]))
+        ++pos;
+    return pos != start;
+}
 
-    const char first = lower(s.substr(0,1))[0];
-    if (first < 'a' || first > 'z') 
+static void skipSpace(const std::string& s, std::size_t& pos) {
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t'))
+        ++pos;
+}
+
+// Validate type/subtype and token or quoted parameter values.
+static bool mediaType(const std::string& s) {
+    std::size_t pos = 0;
+    if (!mimeToken(s, pos) || pos == s.size() || s[pos++] != '/' || !mimeToken(s, pos))
         return false;
-    for (std::size_t i = 1; i < p; ++i) {
-        char c = lower(s.substr(i,1))[0];
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.')) 
+    while (pos < s.size()) {
+        skipSpace(s, pos);
+        if (pos == s.size()) 
+            return true;
+        if (s[pos++] != ';') 
+            return false;
+        skipSpace(s, pos);
+        if (!mimeToken(s, pos)) 
+            return false;
+        skipSpace(s, pos);
+        if (pos == s.size() || s[pos++] != '=') 
+            return false;
+        skipSpace(s, pos);
+        if (pos == s.size()) 
+            return false;
+        if (s[pos] != '"') {
+            if (!mimeToken(s, pos)) 
+                return false;
+        } else {
+            ++pos;
+            while (pos < s.size() && s[pos] != '"') {
+                if (s[pos] == '\\') {
+                    ++pos;
+                    if (pos == s.size()) 
+                        return false;
+                }
+                ++pos;
+            }
+            if (pos == s.size()) 
+                return false;
+            ++pos;
+        }
+    }
+    return true;
+}
+
+static bool alpha(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+static bool digit(char c) { 
+    return c >= '0' && c <= '9'; 
+}
+
+static bool hexDigit(char c) {
+    return digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+// Check URI characters and percent escapes, without decoding the target.
+static bool uriCharacters(const std::string& s) {
+    bool fragment = false;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '%') {
+            if (s.size() - i < 3 || !hexDigit(s[i+1]) || !hexDigit(s[i+2])) 
+                return false;
+            i = i + 2;
+        } else if (c == '#') {
+            if (fragment) 
+                return false;
+            fragment = true;
+        } else if (!alpha(c) && !digit(c) &&
+            (c == '\0' || std::string("-._~:/?[]@!$&'()*+,;=").find(c) == std::string::npos))
             return false;
     }
-    return p + 1 < s.size();
+    return true;
+}
+
+// Recognize an absolute URI; HTTP(S) additionally requires an authority.
+static bool absoluteUri(const std::string& s) {
+    const std::size_t p = s.find(':');
+    if (p == std::string::npos || p == 0 || !alpha(s[0]) || p+1 == s.size()) 
+        return false;
+    for (std::size_t i = 1; i < p; ++i)
+        if (!alpha(s[i]) && !digit(s[i]) && s[i] != '+' && s[i] != '-' && s[i] != '.') 
+            return false;
+
+    const std::string scheme = lower(s.substr(0, p));
+    if (scheme == "http" || scheme == "https") {
+        if (s.compare(p+1, 2, "//") != 0) 
+            return false;
+        const std::size_t start = p+3;
+        if (start >= s.size() || s.find_first_of("/?#", start) == start) 
+            return false;
+    }
+    return uriCharacters(s);
+}
+
+static bool localUri(const std::string& s) {
+    return !s.empty() && s[0] == '/' && (s.size() == 1 || s[1] != '/') &&
+        s.find('#') == std::string::npos && s.find_first_of("[]") == std::string::npos && uriCharacters(s);
 }
 
 // Parse LF or CRLF headers without altering binary body bytes.
@@ -71,8 +166,10 @@ CgiResponseParser::Result CgiResponseParser::parse(const std::string& raw, CgiRe
     bool type = false;
     bool location = false;
     bool length = false;
+    bool extensionOnly = true;
     std::size_t pos = 0;
     std::size_t count = 0;
+
     while (true) {
         const std::size_t end = raw.find('\n', pos);
         if (end == std::string::npos) 
@@ -96,7 +193,7 @@ CgiResponseParser::Result CgiResponseParser::parse(const std::string& raw, CgiRe
                 return INVALID;
 
         const std::string name = lower(line.substr(0,colon));
-        const std::string value = trim(line.substr(colon+1));
+        const std::string value = trim(line.substr(colon + 1));
         if (!safeValue(value) || forbidden(name)) 
             return INVALID;
         if (name == "status") {
@@ -112,27 +209,31 @@ CgiResponseParser::Result CgiResponseParser::parse(const std::string& raw, CgiRe
             length = true; // Ignore script framing; HTTP computes actual length.
         } else {
             if (name == "content-type") {
-                if (type || value.empty()) 
+                if (type || !mediaType(value)) 
                     return INVALID;
                 type = true;
             }
             if (name == "location") {
-                if (location || value.empty() || value.find_first_of(" \t") != std::string::npos) 
+                if (location || (!localUri(value) && !absoluteUri(value))) 
                     return INVALID;
                 location = true;
                 r.location = value;
             }
+            if (name != "location" && name.compare(0, 2, "x-") != 0)
+                extensionOnly = false;
             r.headers.push_back(std::make_pair(name,value));
         }
     }
     r.body = raw.substr(pos);
     if (location && !status && !type) {
-        if (count != 1 || !r.body.empty()) 
+        if (!r.body.empty() || length) 
             return INVALID;
-        if (r.location[0] == '/' && (r.location.size()==1 || r.location[1]!='/') && r.location.find('#')==std::string::npos) {
+        if (localUri(r.location)) {
+            if (count != 1) 
+                return INVALID;
             r.type = CgiResponse::LOCAL_REDIRECT;
             r.status = 0;
-        } else if (absoluteUri(r.location)) {
+        } else if (absoluteUri(r.location) && extensionOnly) {
             r.type = CgiResponse::CLIENT_REDIRECT;
             r.status = 302;
         } else 
