@@ -239,6 +239,8 @@ CgiProcess::LaunchResult CgiProcess::launch(const std::string& executable,
             write(errorFd, &failure, sizeof(failure));
             std::terminate();
         }
+        close(input);
+        close(output);
         // Change only the child directory, after descriptor setup.
         if (!workingDirectory.empty() && chdir(workingDirectory.c_str()) == -1) {
             failure = errno;
