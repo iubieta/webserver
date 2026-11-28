@@ -67,10 +67,18 @@ void Decision::setError(e_status_code error) {
 	std::string error_page = PathUtils::resolveErrorPage(error, location_, server_cfg_);
 	if (!error_page.empty())
 	{
-		if (!root.empty() && root[root.size() - 1] == '/' && error_page[0] == '/')
-			error_page_ = root.substr(0, root.size() - 1) + error_page;
-		else
+		// Absolute path
+		if (!error_page.empty() && error_page[0] == '/') {
+			error_page_ = error_page;
+			return;
+		}
+		
+		if (!root.empty() && root[root.size() - 1] == '/') {
 			error_page_ = root + error_page;
+			return;
+		}
+
+		error_page_ = root + "/" + error_page;
 	}
 }
 

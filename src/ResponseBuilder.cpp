@@ -3,6 +3,7 @@
 
 #include "../inc/ResponseBuilder.hpp"
 #include "../inc/mime_types.hpp"
+#include "../inc/log_macros.hpp"
 #include <dirent.h>
 #include <sstream>
 #include <string>
@@ -153,6 +154,7 @@ void ResponseBuilder::errorHandler(const Decision& data, HttpResponse &res) cons
 	res.setWholeStatus(data.getStatus());
 
 	std::string file_path = data.getErrorPage();
+	LOG_DEBUG("ResponseBuilder: error page: " << file_path);
 	if (buildBody(file_path, res) != FILE_OK) {
 		res.setBody(buildDefaultErrorPage(res.getStatusCode()));
 		res.addHeader("Content-Type", "text/html");

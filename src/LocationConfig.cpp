@@ -448,9 +448,6 @@ int LocationConfig::addErrorPage(const std::string &code, const std::string &pag
         return -1;
     if(toErrorStatusCode(code_, status) == -1)
 		return -1;
-	
-    if (page[0] != '/')
-        return -1;
     
     if (error_page_.count(status) != 0)
 	{
