@@ -708,7 +708,8 @@ int ConfigParse::serverBlocks(size_t &index)
 		}
 		else
 		{
-			LOG_ERROR("syntax error -> unknown token found");
+			LOG_ERROR("syntax error: unknown token found -> "
+				<< "token: " << token_[index]);
 			return -1;
 		}
 		index++;
