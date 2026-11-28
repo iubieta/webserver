@@ -248,7 +248,7 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 
 		if (io_bytes == 0)
 		{
-			LOG_DEBUG("ServerCore: client disconnected");
+			//LOG_DEBUG("ServerCore: client disconnected");
 
 			// Si ya hay una respuesta pendiente, conservamos el socket
 			// para enviarla. El fin de lectura no prohíbe escribir.
@@ -298,7 +298,7 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 			// No es una respuesta completada ni una confirmación de
 			// desconexión. Cerramos por política para evitar repetir
 			// indefinidamente una escritura sin progreso.
-			LOG_WARNING("ServerCore: send made no progress");
+			// LOG_WARNING("ServerCore: send made no progress");
 			cleanConnection(fd);
 			return -1;
 		}

@@ -114,6 +114,13 @@ ssize_t Connection::readFromFd()
 	{
 		LOG_WARNING("Connection: receiving failed");
 	}
+	
+	// Client disconnection
+	if (read_bytes == 0)
+	{
+		LOG_WARNING("Connection: peer socket shutdown");
+	}
+
 	// Normal receive
 	if (read_bytes > 0) 
 	{
@@ -160,6 +167,11 @@ ssize_t Connection::writeToFd()
 	{
 		LOG_WARNING("Connection: sending failed");
 		return sent_bytes;
+	}
+
+	if (sent_bytes == 0)
+	{
+		LOG_WARNING("Connection: send made no progress");
 	}
 
 	if (sent_bytes > 0) {
