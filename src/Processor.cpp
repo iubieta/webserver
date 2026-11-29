@@ -142,13 +142,21 @@ Decision Processor::procRequest(const Request& req) {
 		return res;
 	}
 
-	// Resolves disk path: location root + target
-	std::string root = PathUtils::resolveRoot(cfg, serv_cfg_);
+	// Resolves disk path: alias replaces location prefix, root is appended
 	std::string disk_path;
-	if (!root.empty() && root[root.size() - 1] == '/' && target[0] == '/')
-		 disk_path = root.substr(0, root.size() - 1) + target;
+	std::string base;
+	std::string rest;
+	if (cfg && cfg->getAliasSet()) {
+		base = cfg->getAlias();
+		rest = target.substr(cfg->getTarget().size());
+	} else {
+		base = PathUtils::resolveRoot(cfg, serv_cfg_);
+		rest = target;
+	}
+	if (!base.empty() && base[base.size() - 1] == '/' && !rest.empty() && rest[0] == '/')
+		disk_path = base.substr(0, base.size() - 1) + rest;
 	else
-		disk_path = root + target;
+		disk_path = base + rest;
 	res.setDiskPath(disk_path);
 	LOG_DEBUG("Processor: disk path: " << disk_path);
 
