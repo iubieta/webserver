@@ -384,14 +384,6 @@ int ConfigParse::locationBlocks(size_t &index, ServerConfig &server)
 					<< ", alias directive ");
 				return -1;
 			}
-			temp = location.getTarget();
-			if (temp[temp.size() - 1] != '/')
-			{
-				LOG_ERROR("syntax error -> "
-					<< "location: "	<< location.getTarget() 
-					<< ", alias directive ");
-				return -1;
-			}
 			temp = clearSemicolon(token_[index]);
 			if (location.setAlias(temp) == -1)
 			{

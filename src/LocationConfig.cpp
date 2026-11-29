@@ -322,8 +322,6 @@ int LocationConfig::setAlias(const std::string &alias)
 {
 	if (alias.empty())
 		return -1;
-	if (alias[0] != '/')
-		return -1;
 	if (alias[alias.size() - 1] != '/')
 		return -1;
 	alias_ = alias;
