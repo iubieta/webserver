@@ -219,9 +219,11 @@ Decision Processor::procRequest(const Request& req) {
 					return res;
 				}
 				// If there is a definded index file search it and read it
+				bool index_def = false;
 				std::vector<std::string> indexs = cfg->getIndexs();
 				if (!indexs.empty())
 				{
+					index_def = true;
 					for (size_t i = 0; i < indexs.size(); ++i) {
 						std::string index_file = disk_path + indexs[i];
 						if (stat(index_file.c_str(), &stat_buf) != -1
@@ -241,10 +243,15 @@ Decision Processor::procRequest(const Request& req) {
 					res.setHandler(LIST_DIR);
 					LOG_DEBUG("Processor: autoindex is on -> LIST DIR");
 					return res;
-
-				// If autoindex is off return 403
 				} else {
+					// If autoindex is off and there is a definde index file -> NOT FOUND
+					if (index_def) {
+						res.setError(NOT_FOUND);
+						res.setHandler(ERROR_PAGE);
+						return res;
+					}
 					res.setError(FORBIDDEN);
+					res.setHandler(ERROR_PAGE);
 					LOG_DEBUG("Processor: autoindex is off -> " << res.getStatus());
 					return res;
 				}
