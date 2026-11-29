@@ -1,8 +1,6 @@
 #ifndef CONFIG_PARSE_HPP
 #define CONFIG_PARSE_HPP
 
-#include <fstream>
-#include <iostream>
 #include <string>
 #include <vector>
 #include "ServerConfig.hpp"
@@ -36,7 +34,7 @@ class ConfigParse
 	ConfigParse &operator=(const ConfigParse &other);
 	~ConfigParse();
 
-	void	fileToken();
+	int	fileToken();
 	int		parseManager();
 
 	const std::vector<std::string>	&getTokens() const;

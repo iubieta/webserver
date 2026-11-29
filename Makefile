@@ -4,7 +4,7 @@
 NAME	:= webserv
 
 CXX 		:= c++
-CXXFLAGS 	:= -Wall -Wextra -Werror -std=c++98
+CXXFLAGS 	:= -Wall -Wextra -Werror -std=c++98 -g
 CPPFLAGS	:= -I inc -MMD -MP
 
 LOG_LEVEL	?= INFO
@@ -17,13 +17,14 @@ CPPFLAGS	+= -DLOG_LEVEL=$(LOG_LEVEL)
 SRC_DIR		:= src
 OBJ_DIR		:= obj
 
-SRCS	:= 	main.cpp \
+SRCS	:= 	main.cpp ServerCore.cpp \
 			Logger.cpp log_global.cpp \
 			ConfigParser.cpp LocationConfig.cpp ServerConfig.cpp \
 			ListeningSocket.cpp Buffer.cpp Connection.cpp HttpParser.cpp \
 			Request.cpp RequestLine.cpp OriginForm.cpp Headers.cpp AbsoluteForm.cpp \
-			Response.cpp Decision.cpp http_status_codes.cpp \
-			path_utils.cpp Processor.cpp
+			Response.cpp HttpResponse.cpp Decision.cpp http_status_codes.cpp \
+			mime_types.cpp file_utils.cpp ResponseBuilder.cpp \
+			path_utils.cpp Processor.cpp signal.cpp
 
 OBJS	:= $(SRCS:%.cpp=$(OBJ_DIR)/%.o)
 DEPS	:= $(OBJS:.o=.d)
@@ -43,7 +44,9 @@ TEST_SRCS	:= Tester.cpp test_main.cpp \
 			   test_requestParser.cpp \
 			   processor_test.cpp \
 			   ConfigDirectiveTests.cpp\
-			   test_errorPage.cpp
+			   test_errorPage.cpp \
+			   response_builder_test.cpp \
+			   test_cgi.cpp
 
 TEST_OBJS	:= $(TEST_SRCS:%.cpp=$(OBJ_DIR)/tests/%.o)
 DEPS		+= $(TEST_OBJS:.o=.d)
@@ -83,4 +86,5 @@ $(OBJ_DIR)/tests/%.o: $(TEST_DIR)/%.cpp | $(OBJ_DIR)/tests
 $(OBJ_DIR)/tests:
 	mkdir -p $@
 
+-include $(DEPS)
 .PHONY: all clean fclean re test

@@ -6,34 +6,59 @@
 
 #include <cstddef>
 #include <string>
+#include <ctime>
 #include <sys/types.h>
 
-#include "../inc/Buffer.hpp"
-#include "../inc/HttpParser.hpp"
+#include "Buffer.hpp"
+#include "HttpResponse.hpp"
+#include "Processor.hpp"
+#include "ResponseBuilder.hpp"
+#include "ServerConfig.hpp"
+#include "HttpParser.hpp"
+#include "Decision.hpp"
 //#include "../inc/Request.hpp"
 
 #define BUFFLEN 32768 // 32 KB
 
-// TODO: define status macros
-// IO_ERROR = -1
-// IO_CLOSING = 0
-// IO_OK > 0
+enum e_conn_state 
+{
+	READING_HEADERS,
+	PROCESSING,
+	READING_BODY,
+	RESPONDING,
+	FINALIZAED
+};
 
 class Connection {
 private:
-	int			fd_;
-	bool		closed_;
-	Buffer		read_buff_;
-	Buffer		write_buff_;
-	time_t		last_activity_;
-	HttpParser  parser_;
-	Request     request_;
+	// ServerCore related
+	int					fd_;
+	const ServerConfig*		config_;
+
+	bool				closed_;
+	Buffer				read_buff_;
+	Buffer				write_buff_;
+	std::time_t			last_activity_;
+	e_conn_state		state_;
+	
+ 
+	// Request related
+	HttpParser		parser_;
+	Request     	request_;
+	Processor		processor_;
+	Decision		decision_;
+	ResponseBuilder	builder_;
+	HttpResponse	response_;
+
+	int					last_io_error_;
+	bool				process_data_;
 
 	Connection(const Connection &other);
 	Connection& operator=(const Connection &other);
 
 public:
-	Connection(int fd);
+	// TODO: add ServerConfig to the constructor
+	Connection(int fd, const ServerConfig* config);
 	~Connection();
 
 	// Status control
@@ -42,6 +67,17 @@ public:
 	bool		wantsWrite() const;	// There is data on the write buffer
 	time_t		getLastActivity() const;
 	void		disconnect();
+	double		getInactiveSeconds() const;
+	int			getLastIoError() const;
+	void		updateLastActivity();
+	bool		getProcessData() const;
+	void		setProcessData(bool processData);
+
+	// State control
+	void		setState(e_conn_state state);
+	e_conn_state getState() const;
+	void		advance();
+	const Buffer &getReadBuffer() const;
 	
 	// System I/O
 	ssize_t		readFromFd();

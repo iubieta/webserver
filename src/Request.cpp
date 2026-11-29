@@ -7,7 +7,7 @@
 
 // Builders --------------------------------------------------------------------
 Request::Request() : 
-	request_(), status_(ESTATE_LINE), 
+	request_(), status_(OK), 
 	method_(), path_(), query_(), version_(),
 	headers_(),
 	body_(),
@@ -39,7 +39,7 @@ Request& Request::operator=(const Request &other) {
 
 Request::~Request() 
 {
-	ft_log::global().debug("Api request destructor");
+	// ft_log::global().debug("Api request destructor");
 }
 
 // Setters ---------------------------------------------------------------------

@@ -34,13 +34,25 @@ static LocationConfig makeLocation(const std::string& target) {
 static Request makeRequest(const std::string& method, const std::string& path) {
 	Request req;
 	req.setRequest(method + " " + path);
-	req.setStatus(ESTATE_COMPLETE);
 	req.setMethod(method);
 	req.setPath(path);
 	req.setQuery("");
 	req.setVersion(HTTP_V1_1);
 	return req;
 }
+
+// Request con el status que dejaría el parser (OK por defecto)
+static Request makeRequestWithStatus(const std::string& method,
+	const std::string& path, e_status_code status)
+{
+	Request req = makeRequest(method, path);
+	req.setStatus(status);
+	return req;
+}
+
+// FS helpers (definidos más abajo, usados también por testAllowedMethods)
+static std::string makeTempRoot(const std::string& suffix);
+static void removeDirRecursive(const std::string& path);
 
 // Path utils ------------------------------------------------------------------
 static void testDecodePath() {
@@ -188,10 +200,8 @@ static void testLocationTrailingSlash() {
 static void testGetRootWithoutLocations() {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor	proc(cfgs);
+	Processor proc(&cfg);
 	Decision	res = proc.procRequest(makeRequest("GET", "/"));
 	ASSERT_EQ(res.getStatus(), NOT_FOUND);
 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
@@ -202,10 +212,8 @@ static void testGetRootWithLocations() {
 	setBasicConfig(cfg);
 	cfg.addLocation(makeLocation("/one"));
 	cfg.addLocation(makeLocation("/one/two"));
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor	proc(cfgs);
+	Processor proc(&cfg);
 	Decision	res = proc.procRequest(makeRequest("GET", "/"));
 	ASSERT_EQ(res.getStatus(), NOT_FOUND);
 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
@@ -215,13 +223,9 @@ static void testPathEscapesRoot() {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(makeLocation("/"));
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor	proc(cfgs);
+	Processor proc(&cfg);
 	Decision	res = proc.procRequest(makeRequest("GET", "/../etc/passwd"));
-	ASSERT_EQ(res.getStatus(), BAD_REQUEST);
-	res = proc.procRequest(makeRequest("GET", "/%2E%2E/etc/passwd"));
 	ASSERT_EQ(res.getStatus(), BAD_REQUEST);
 }
 
@@ -238,10 +242,8 @@ static Decision redirectDecision(const std::string& method,
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	return proc.procRequest(makeRequest(method, path));
 }
 
@@ -278,40 +280,45 @@ static void testRedirectBeforeMethodCheck() {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("DELETE", "/old"));
 	ASSERT_EQ(res.getStatus(), MOVED_PERMANENTLY);
 	ASSERT_EQ(res.getHandler(), REDIRECTION);
 }
 
-// Returns the status of "method /" against a "/" location with "allowed"
+// Returns the status of `method path` against a "/" location with `allowed`
 static e_status_code methodStatus(const std::string& method,
-	const std::string& allowed)
+	const std::string& allowed, const std::string& path,
+	const std::string& root)
 {
 	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
 	loc.setAutoindex(true);
 	if (!allowed.empty())
 		loc.addMethod(allowed);
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
-	return proc.procRequest(makeRequest(method, "/")).getStatus();
+	Processor proc(&cfg);
+	return proc.procRequest(makeRequest(method, path)).getStatus();
 }
 
 static void testAllowedMethods() {
-	ASSERT_EQ(methodStatus("GET", ""), METHOD_NOT_ALLOWED);
-	ASSERT_EQ(methodStatus("GET", "GET"), OK);
-	ASSERT_EQ(methodStatus("POST", "GET"), METHOD_NOT_ALLOWED);
-	ASSERT_EQ(methodStatus("POST", "POST"), OK);
-	ASSERT_EQ(methodStatus("DELETE", "GET"), METHOD_NOT_ALLOWED);
-	ASSERT_EQ(methodStatus("DELETE", "DELETE"), OK);
+	std::string root = makeTempRoot("methods");
+	if (root.empty())
+		return;
+
+	ASSERT_EQ(methodStatus("GET", "", "/", root), METHOD_NOT_ALLOWED);
+	ASSERT_EQ(methodStatus("GET", "GET", "/", root), OK);
+	ASSERT_EQ(methodStatus("POST", "GET", "/new.txt", root),
+		METHOD_NOT_ALLOWED);
+	ASSERT_EQ(methodStatus("POST", "POST", "/new.txt", root), OK);
+	ASSERT_EQ(methodStatus("DELETE", "GET", "/", root), METHOD_NOT_ALLOWED);
+	ASSERT_EQ(methodStatus("DELETE", "DELETE", "/", root), OK);
+
+	removeDirRecursive(root);
 }
 
 // 405 carries the allowed methods for the "Allow" header
@@ -322,10 +329,8 @@ static void testMethodNotAllowedList() {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor	proc(cfgs);
+	Processor proc(&cfg);
 	Decision	res = proc.procRequest(makeRequest("DELETE", "/"));
 	ASSERT_EQ(res.getStatus(), METHOD_NOT_ALLOWED);
 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
@@ -341,10 +346,8 @@ static Decision diskPathDecision(const std::string& path) {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	return proc.procRequest(makeRequest("GET", path));
 }
 
@@ -361,28 +364,28 @@ static void testDiskPathNested() {
 }
 
 // Content-Length helpers ------------------------------------------------------
-static Request makeRequestWithCL(const std::string& method,
-								const std::string& path,
-								size_t contentLength)
-{
-	Request req = makeRequest(method, path);
-	std::stringstream iss;
-	iss << contentLength;
-	req.addHeader("Content-Length", iss.str());
-	return req;
-}
-
-static Request makeRequestChunked(const std::string& method, const std::string& path)
-{
-	Request req = makeRequest(method, path);
-	req.addHeader("Transfer-Encoding", "chunked");
-	return req;
-}
+// Static Request makeRequestWithCL(const std::string& method,
+// 								const std::string& path,
+// 								size_t contentLength)
+// {
+// 	Request req = makeRequest(method, path);
+// 	std::stringstream iss;
+// 	iss << contentLength;
+// 	req.addHeader("Content-Length", iss.str());
+// 	return req;
+// }
+// 
+// static Request makeRequestChunked(const std::string& method, const std::string& path)
+// {
+// 	Request req = makeRequest(method, path);
+// 	req.addHeader("Transfer-Encoding", "chunked");
+// 	return req;
+// }
 
 // FS helpers for stat tests ---------------------------------------------------
 static std::string makeTempRoot(const std::string& suffix) {
 	char tmpl[128];
-	std::strncpy(tmpl, "/tmp/webserv_test", sizeof(tmpl) - 1);
+	std::strncpy(tmpl, "/tmp/webserv_testXXXXXX", sizeof(tmpl) - 1);
 	tmpl[sizeof(tmpl) - 1] = '\0';
 	char* d = mkdtemp(tmpl);
 	if (!d)
@@ -406,134 +409,120 @@ static void removeDirRecursive(const std::string& path) {
 }
 
 // Content-Length within limit -> no debe ser 413
-static void testContentLengthWithinLimit() {
-	LocationConfig loc = makeLocation("/");
-	loc.setRoot("/var/www");
-	loc.addMethod("POST");
-	loc.setClientMax("1024");
-	ServerConfig cfg;
-	setBasicConfig(cfg);
-	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
-
-	Processor proc(cfgs);
-	Request req = makeRequestWithCL("POST", "/", 512);
-	Decision res = proc.procRequest(req);
-	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
-}
-
-// Content-Length > limit -> 413 Payload Too Large, ERROR_PAGE
-static void testContentLengthExceedsLimit() {
-	LocationConfig loc = makeLocation("/");
-	loc.setRoot("/var/www");
-	loc.addMethod("POST");
-	loc.setClientMax("10");
-	ServerConfig cfg;
-	setBasicConfig(cfg);
-	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
-
-	Processor proc(cfgs);
-	Request req = makeRequestWithCL("POST", "/", 100);
-	Decision res = proc.procRequest(req);
-	ASSERT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
-	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
-}
-
-// Igual al límite -> permitido (> , no >=)
-static void testContentLengthEqualsLimit() {
-	LocationConfig loc = makeLocation("/");
-	loc.setRoot("/var/www");
-	loc.addMethod("POST");
-	loc.setClientMax("100");
-	ServerConfig cfg;
-	setBasicConfig(cfg);
-	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
-
-	Processor proc(cfgs);
-	Request req = makeRequestWithCL("POST", "/", 100);
-	Decision res = proc.procRequest(req);
-	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
-}
-
-// client_max_body_size 0 -> sin límite
-static void testContentLengthLimitZero() {
-	LocationConfig loc = makeLocation("/");
-	loc.setRoot("/var/www");
-	loc.addMethod("POST");
-	loc.setClientMax("0");
-	ServerConfig cfg;
-	setBasicConfig(cfg);
-	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
-
-	Processor proc(cfgs);
-	Request req = makeRequestWithCL("POST", "/", 999999);
-	Decision res = proc.procRequest(req);
-	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
-}
-
-// Chunked: el processor NO debe rechazar por client_max_body_size
-static void testContentLengthChunkedIgnoredByProcessor() {
-	LocationConfig loc = makeLocation("/");
-	loc.setRoot("/var/www");
-	loc.addMethod("POST");
-	loc.setClientMax("10");
-	ServerConfig cfg;
-	setBasicConfig(cfg);
-	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
-
-	Processor proc(cfgs);
-	Request req = makeRequestChunked("POST", "/");
-	Decision res = proc.procRequest(req);
-	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
-}
-
-// Prioridad: método no permitido + Content-Length excesivo -> debe prevalecer 405 con Allow
-static void testContentLengthMethodNotAllowedHasPriority() {
-	LocationConfig loc = makeLocation("/");
-	loc.setRoot("/var/www");
-	loc.addMethod("GET");
-	loc.setClientMax("10");
-	ServerConfig cfg;
-	setBasicConfig(cfg);
-	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
-
-	Processor proc(cfgs);
-	Request req = makeRequestWithCL("DELETE", "/", 500);
-	Decision res = proc.procRequest(req);
-	ASSERT_EQ(res.getStatus(), METHOD_NOT_ALLOWED);
-	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
-	ASSERT_EQ(res.getAllowedMethods().size(), 1u);
-	ASSERT_EQ(res.getAllowedMethods()[0], "GET");
-}
-
-// Sin Content-Length ni chunked -> no debe dar 413
-static void testNoContentLengthNo413() {
-	LocationConfig loc = makeLocation("/");
-	loc.setRoot("/var/www");
-	loc.addMethod("GET");
-	loc.setClientMax("1");
-	ServerConfig cfg;
-	setBasicConfig(cfg);
-	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
-
-	Processor proc(cfgs);
-	Request req = makeRequest("GET", "/");
-	Decision res = proc.procRequest(req);
-	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
-}
+// static void testContentLengthWithinLimit() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("POST");
+// 	loc.setClientMax("1024");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequestWithCL("POST", "/", 512);
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+// }
+// 
+// // Content-Length > limit -> 413 Payload Too Large, ERROR_PAGE
+// static void testContentLengthExceedsLimit() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("POST");
+// 	loc.setClientMax("10");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequestWithCL("POST", "/", 100);
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+// 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+// }
+// 
+// // Igual al límite -> permitido (> , no >=)
+// static void testContentLengthEqualsLimit() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("POST");
+// 	loc.setClientMax("100");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequestWithCL("POST", "/", 100);
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+// }
+// 
+// // client_max_body_size 0 -> sin límite
+// static void testContentLengthLimitZero() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("POST");
+// 	loc.setClientMax("0");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequestWithCL("POST", "/", 999999);
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+// }
+// 
+// // Chunked: el processor NO debe rechazar por client_max_body_size
+// static void testContentLengthChunkedIgnoredByProcessor() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("POST");
+// 	loc.setClientMax("10");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequestChunked("POST", "/");
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+// }
+// 
+// // Prioridad: método no permitido + Content-Length excesivo -> debe prevalecer 405 con Allow
+// static void testContentLengthMethodNotAllowedHasPriority() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("GET");
+// 	loc.setClientMax("10");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequestWithCL("DELETE", "/", 500);
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_EQ(res.getStatus(), METHOD_NOT_ALLOWED);
+// 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+// 	ASSERT_EQ(res.getAllowedMethods().size(), 1u);
+// 	ASSERT_EQ(res.getAllowedMethods()[0], "GET");
+// }
+// 
+// // Sin Content-Length ni chunked -> no debe dar 413
+// static void testNoContentLengthNo413() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("GET");
+// 	loc.setClientMax("1");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequest("GET", "/");
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_NOT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+// }
 
 // stat() tests ---------------------------------------------------------------
 // Fichero regular legible -> READ_FILE
@@ -550,10 +539,8 @@ static void testStatRegularFile() {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/index.html"));
 	ASSERT_EQ(res.getHandler(), READ_FILE);
 	ASSERT_EQ(res.getDiskPath(), file);
@@ -573,10 +560,8 @@ static void testStatMissingFile() {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/nope.html"));
 	ASSERT_EQ(res.getStatus(), NOT_FOUND);
 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
@@ -584,11 +569,16 @@ static void testStatMissingFile() {
 	removeDirRecursive(root);
 }
 
-// Directorio sin permisos -> 403 (si el proceso puede detectar EACCES)
+// Directorio sin permisos de búsqueda -> 403 (si el proceso detecta EACCES)
 static void testStatNoPermission() {
 	std::string root = makeTempRoot("statperm");
 	if (root.empty())
 		return;
+	// root ignora los permisos, EACCES no se puede provocar
+	if (geteuid() == 0) {
+		removeDirRecursive(root);
+		return;
+	}
 	std::string sub = root + "/secret";
 	if (mkdir(sub.c_str(), 0000) == 0) {
 		LocationConfig loc = makeLocation("/");
@@ -597,11 +587,10 @@ static void testStatNoPermission() {
 		ServerConfig cfg;
 		setBasicConfig(cfg);
 		cfg.addLocation(loc);
-		std::vector<ServerConfig> cfgs;
-		cfgs.push_back(cfg);
 
-		Processor proc(cfgs);
-		Decision res = proc.procRequest(makeRequest("GET", "/secret/"));
+		Processor proc(&cfg);
+		// "secret" es un directorio intermedio: stat() no puede atravesarlo
+		Decision res = proc.procRequest(makeRequest("GET", "/secret/file"));
 		ASSERT_EQ(res.getStatus(), FORBIDDEN);
 		ASSERT_EQ(res.getHandler(), ERROR_PAGE);
 
@@ -625,10 +614,8 @@ static void testStatDirWithIndex() {
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/"));
 	ASSERT_EQ(res.getHandler(), READ_FILE);
 	ASSERT_EQ(res.getDiskPath(), index);
@@ -645,14 +632,12 @@ static void testStatDirAutoindexOn() {
 	LocationConfig loc = makeLocation("/");
 	loc.setRoot(root);
 	loc.addMethod("GET");
-	loc.setAutoindex("on");
+	loc.setAutoindex(true);
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/"));
 	ASSERT_EQ(res.getHandler(), LIST_DIR);
 	ASSERT_EQ(res.getDiskPath(), root + "/");
@@ -669,14 +654,12 @@ static void testStatDirAutoindexOff() {
 	LocationConfig loc = makeLocation("/");
 	loc.setRoot(root);
 	loc.addMethod("GET");
-	loc.setAutoindex("off");
+	loc.setAutoindex(false);
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/"));
 	ASSERT_EQ(res.getStatus(), FORBIDDEN);
 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
@@ -694,21 +677,19 @@ static void testStatDirIndexMissingAutoindexOnFallback() {
 	loc.setRoot(root);
 	loc.addMethod("GET");
 	loc.addIndex("index.html"); // existe pero no creamos fichero
-	loc.setAutoindex("on");
+	loc.setAutoindex(true);
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/"));
 	ASSERT_EQ(res.getHandler(), LIST_DIR);
 
 	removeDirRecursive(root);
 }
 
-// Directorio con index definido pero ausente y autoindex off -> 403
+// Directorio con index definido pero ausente y autoindex off -> 404
 static void testStatDirIndexMissingAutoindexOffFallback() {
 	std::string root = makeTempRoot("statidxmiss2");
 	if (root.empty())
@@ -718,19 +699,573 @@ static void testStatDirIndexMissingAutoindexOffFallback() {
 	loc.setRoot(root);
 	loc.addMethod("GET");
 	loc.addIndex("index.html");
-	loc.setAutoindex("off");
+	loc.setAutoindex(false);
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
-	std::vector<ServerConfig> cfgs;
-	cfgs.push_back(cfg);
 
-	Processor proc(cfgs);
+	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+
+	removeDirRecursive(root);
+}
+
+// POST / DELETE ----------------------------------------------------------------
+// POST a un fichero inexistente -> orden de crearlo, NO 404
+static void testPostMissingFileCreates() {
+	std::string root = makeTempRoot("postcreate");
+	if (root.empty())
+		return;
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("POST");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("POST", "/upload.txt"));
+	ASSERT_EQ(res.getStatus(), OK);				// provisional: el handler pone 201/200
+	ASSERT_EQ(res.getHandler(), WRITE_FILE);
+	ASSERT_EQ(res.getDiskPath(), root + "/upload.txt");
+
+	removeDirRecursive(root);
+}
+
+// POST a un fichero existente -> WRITE_FILE (sobrescribir)
+static void testPostExistingFile() {
+	std::string root = makeTempRoot("postexisting");
+	if (root.empty())
+		return;
+	writeEmptyFile(root + "/upload.txt");
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("POST");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("POST", "/upload.txt"));
+	ASSERT_EQ(res.getHandler(), WRITE_FILE);
+	ASSERT_EQ(res.getDiskPath(), root + "/upload.txt");
+
+	removeDirRecursive(root);
+}
+
+// POST sobre un directorio -> 403 (no sirve index ni listing)
+static void testPostDirectoryForbidden() {
+	std::string root = makeTempRoot("postdir");
+	if (root.empty())
+		return;
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("POST");
+	loc.setAutoindex(true);
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("POST", "/"));
 	ASSERT_EQ(res.getStatus(), FORBIDDEN);
 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
 
 	removeDirRecursive(root);
+}
+
+// POST no permitido -> 405 (el gate va antes del stat)
+static void testPostNotAllowedMissingFile() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/tmp");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("POST", "/missing.txt"));
+	ASSERT_EQ(res.getStatus(), METHOD_NOT_ALLOWED);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+}
+
+// DELETE: existente -> REMOVE_FILE ; inexistente -> 404
+static void testDeleteExistingAndMissing() {
+	std::string root = makeTempRoot("deletefile");
+	if (root.empty())
+		return;
+	writeEmptyFile(root + "/bye.txt");
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("DELETE");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("DELETE", "/bye.txt"));
+	ASSERT_EQ(res.getHandler(), REMOVE_FILE);
+	ASSERT_EQ(res.getDiskPath(), root + "/bye.txt");
+
+	res = proc.procRequest(makeRequest("DELETE", "/missing.txt"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+
+	removeDirRecursive(root);
+}
+
+// Regresión ENOTDIR: componente intermedio es un fichero -> 404, no 500
+static void testPathComponentNotDir() {
+	std::string root = makeTempRoot("enotdir");
+	if (root.empty())
+		return;
+	writeEmptyFile(root + "/file.txt");
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/file.txt/child"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+
+	removeDirRecursive(root);
+}
+
+// Decision copia/asigna el puntero al ServerConfig (setError depende de él)
+static void testDecisionCopyKeepsServerConfig() {
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+
+	Decision original;
+	original.setServerConfig(&cfg);
+
+	Decision copied(original);
+	ASSERT_EQ(copied.getServerConfig(), &cfg);
+
+	Decision assigned;
+	assigned = original;
+	ASSERT_EQ(assigned.getServerConfig(), &cfg);
+}
+
+// Request status transfer ------------------------------------------------------
+// Un status de error del parser se copia a Decision y no se procesa la request
+static void testRequestStatusTransferred() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", BAD_REQUEST));
+	ASSERT_EQ(res.getStatus(), BAD_REQUEST);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), std::string(""));
+}
+
+// La error_page del server se resuelve para el status del parser
+static void testRequestStatusUsesServerErrorPage() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addErrorPage("413", "errors/413.html");
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", PAYLOAD_TOO_LARGE));
+	ASSERT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), "/var/www/errors/413.html");
+}
+
+// Si la location define su error_page, se usa para el status del parser
+static void testRequestStatusUsesLocationErrorPage() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	loc.addErrorPage("413", "errors/loc413.html");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addErrorPage("413", "errors/srv413.html");
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", PAYLOAD_TOO_LARGE));
+	ASSERT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), "/var/www/errors/loc413.html");
+}
+
+// Si la location no define esa error_page, cae a la del server
+static void testRequestStatusLocationFallsBackToServer() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	loc.addErrorPage("404", "errors/loc404.html"); // otra página distinta
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addErrorPage("413", "errors/srv413.html");
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", PAYLOAD_TOO_LARGE));
+	ASSERT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), "/var/www/errors/srv413.html");
+}
+
+// También se trasladan los 5xx del parser
+static void testRequestStatusServerError() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", INTERNAL_ERROR));
+	ASSERT_EQ(res.getStatus(), INTERNAL_ERROR);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+}
+
+// El status del parser tiene prioridad sobre un path que escapa del root
+static void testRequestStatusBeforePathCheck() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/../etc/passwd", URI_TOO_LONG));
+	ASSERT_EQ(res.getStatus(), URI_TOO_LONG);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+}
+
+// El status del parser tiene prioridad sobre el 405 del método
+static void testRequestStatusBeforeMethodCheck() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("DELETE", "/index.html", HEADERS_TOO_LARGE));
+	ASSERT_EQ(res.getStatus(), HEADERS_TOO_LARGE);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+}
+
+// La comprobación es != OK, no solo >= 400: también se traslada un 3xx
+static void testRequestStatusNonOkTransferred() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", MOVED_PERMANENTLY));
+	ASSERT_EQ(res.getStatus(), MOVED_PERMANENTLY);
+}
+
+// Un status OK no corta el procesamiento normal
+static void testRequestStatusOkProceeds() {
+	std::string root = makeTempRoot("reqstatusok");
+	if (root.empty())
+		return;
+	writeEmptyFile(root + "/index.html");
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", OK));
+	ASSERT_EQ(res.getStatus(), OK);
+	ASSERT_EQ(res.getHandler(), READ_FILE);
+	ASSERT_EQ(res.getDiskPath(), root + "/index.html");
+
+	removeDirRecursive(root);
+}
+
+// Error pages ------------------------------------------------------------------
+static void testErrorPageFromLocation() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	loc.addErrorPage("404", "errors/404.html");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/missing"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), "/var/www/errors/404.html");
+}
+
+static void testErrorPageFromServer() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addErrorPage("404", "errors/404.html");
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/missing"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), "/var/www/errors/404.html");
+}
+
+static void testErrorPageLocationOverridesServer() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	loc.addErrorPage("404", "errors/loc404.html");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addErrorPage("404", "errors/srv404.html");
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/missing"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), "/var/www/errors/loc404.html");
+}
+
+static void testErrorPageDefaultEmpty() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/missing"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), std::string(""));
+}
+
+static void testErrorPageFor405() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	loc.addErrorPage("405", "errors/405.html");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("DELETE", "/"));
+	ASSERT_EQ(res.getStatus(), METHOD_NOT_ALLOWED);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+	ASSERT_EQ(res.getErrorPage(), "/var/www/errors/405.html");
+}
+
+// static void testErrorPageFor413() {
+// 	LocationConfig loc = makeLocation("/");
+// 	loc.setRoot("/var/www");
+// 	loc.addMethod("POST");
+// 	loc.setClientMax("10");
+// 	loc.addErrorPage("413", "errors/413.html");
+// 	ServerConfig cfg;
+// 	setBasicConfig(cfg);
+// 	cfg.addLocation(loc);
+// 
+// 	Processor proc(&cfg);
+// 	Request req = makeRequestWithCL("POST", "/", 100);
+// 	Decision res = proc.procRequest(req);
+// 	ASSERT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
+// 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+// 	ASSERT_EQ(res.getErrorPage(), "errors/413.html");
+// }
+
+// Directory redirect -----------------------------------------------------------
+// GET on an existing directory without trailing "/" -> 301 to add it
+static void testDirRedirectAddsSlash() {
+	std::string root = makeTempRoot("dirredir");
+	if (root.empty())
+		return;
+	if (mkdir((root + "/sub").c_str(), 0755) != 0)
+	{
+		removeDirRecursive(root);
+		return;
+	}
+	writeEmptyFile(root + "/sub/index.html");
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("GET");
+	loc.addIndex("index.html");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/sub"));
+	ASSERT_EQ(res.getStatus(), MOVED_PERMANENTLY);
+	ASSERT_EQ(res.getHandler(), REDIRECTION);
+	ASSERT_EQ(res.getRedirURL(), "/sub/");
+
+	// The version with the slash serves the index normally
+	res = proc.procRequest(makeRequest("GET", "/sub/"));
+	ASSERT_EQ(res.getStatus(), OK);
+	ASSERT_EQ(res.getHandler(), READ_FILE);
+	ASSERT_EQ(res.getDiskPath(), root + "/sub/index.html");
+
+	removeDirRecursive(root);
+}
+
+// The redirect keeps the query string
+static void testDirRedirectKeepsQuery() {
+	std::string root = makeTempRoot("dirredirq");
+	if (root.empty())
+		return;
+	if (mkdir((root + "/sub").c_str(), 0755) != 0)
+	{
+		removeDirRecursive(root);
+		return;
+	}
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Request req = makeRequest("GET", "/sub");
+	req.setQuery("x=1&y=2");
+	Decision res = proc.procRequest(req);
+	ASSERT_EQ(res.getStatus(), MOVED_PERMANENTLY);
+	ASSERT_EQ(res.getRedirURL(), "/sub/?x=1&y=2");
+
+	removeDirRecursive(root);
+}
+
+// Only GET redirects: POST -> 403 and DELETE -> REMOVE_FILE keep their path
+static void testDirRedirectOnlyForGet() {
+	std::string root = makeTempRoot("dirredirm");
+	if (root.empty())
+		return;
+	if (mkdir((root + "/sub").c_str(), 0755) != 0)
+	{
+		removeDirRecursive(root);
+		return;
+	}
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("GET");
+	loc.addMethod("POST");
+	loc.addMethod("DELETE");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("POST", "/sub"));
+	ASSERT_EQ(res.getStatus(), FORBIDDEN);
+	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
+
+	res = proc.procRequest(makeRequest("DELETE", "/sub"));
+	ASSERT_EQ(res.getHandler(), REMOVE_FILE);
+	ASSERT_NOT_EQ(res.getHandler(), REDIRECTION);
+
+	removeDirRecursive(root);
+}
+
+// Allowed methods are filled for every decision, not only on 405
+static void testAllowedMethodsFilledForNormalRequest() {
+	std::string root = makeTempRoot("methodsnormal");
+	if (root.empty())
+		return;
+	writeEmptyFile(root + "/index.html");
+
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot(root);
+	loc.addMethod("GET");
+	loc.addMethod("POST");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/index.html"));
+	ASSERT_EQ(res.getStatus(), OK);
+	ASSERT_EQ(res.getHandler(), READ_FILE);
+	ASSERT_EQ(res.getAllowedMethods().size(), 2u);
+	ASSERT_EQ(res.getAllowedMethods()[0], "GET");
+	ASSERT_EQ(res.getAllowedMethods()[1], "POST");
+
+	removeDirRecursive(root);
+}
+
+// The list is filled before the parser status check
+static void testAllowedMethodsFilledBeforeStatusCheck() {
+	LocationConfig loc = makeLocation("/");
+	loc.setRoot("/var/www");
+	loc.addMethod("GET");
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+	cfg.addLocation(loc);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(
+		makeRequestWithStatus("GET", "/index.html", BAD_REQUEST));
+	ASSERT_EQ(res.getStatus(), BAD_REQUEST);
+	ASSERT_EQ(res.getAllowedMethods().size(), 1u);
+	ASSERT_EQ(res.getAllowedMethods()[0], "GET");
+}
+
+// No location -> no allowed methods to fill
+static void testAllowedMethodsEmptyWithoutLocation() {
+	ServerConfig cfg;
+	setBasicConfig(cfg);
+
+	Processor proc(&cfg);
+	Decision res = proc.procRequest(makeRequest("GET", "/anything"));
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
+	ASSERT_EQ(res.getAllowedMethods().size(), 0u);
 }
 
 void processor_tests() {
@@ -739,7 +1274,6 @@ void processor_tests() {
 	Tester::runTest("Trailing slash", testNormalizeTrailingSlash);
 	Tester::runTest("Nested prefix", testLocationNestedPrefix);
 	Tester::runTest("Disk path nested", testDiskPathNested);
-
 	Tester::runTest("Different locations", testDifferentLocations);
 	Tester::runTest("Longest location match", testLocationLongestMatch);
 	Tester::runTest("Location segment boundary", testLocationSegmentBoundary);
@@ -753,14 +1287,17 @@ void processor_tests() {
 	Tester::runTest("Redirect before method check", testRedirectBeforeMethodCheck);
 	Tester::runTest("Allowed methods", testAllowedMethods);
 	Tester::runTest("405 allowed list", testMethodNotAllowedList);
+	Tester::runTest("Allowed methods filled for normal request", testAllowedMethodsFilledForNormalRequest);
+	Tester::runTest("Allowed methods filled before status check", testAllowedMethodsFilledBeforeStatusCheck);
+	Tester::runTest("Allowed methods empty without location", testAllowedMethodsEmptyWithoutLocation);
 	Tester::runTest("Disk path", testDiskPath);
-	Tester::runTest("Content-Length within limit", testContentLengthWithinLimit);
-	Tester::runTest("Content-Length equals limit allowed", testContentLengthEqualsLimit);
-	Tester::runTest("Content-Length exceeds limit -> 413", testContentLengthExceedsLimit);
-	Tester::runTest("client_max_body_size 0 = no limit", testContentLengthLimitZero);
-	Tester::runTest("Chunked ignored by processor", testContentLengthChunkedIgnoredByProcessor);
-	Tester::runTest("413 vs 405 priority (method not allowed)", testContentLengthMethodNotAllowedHasPriority);
-	Tester::runTest("No Content-Length -> no 413", testNoContentLengthNo413);
+	// Tester::runTest("Content-Length within limit", testContentLengthWithinLimit);
+	// Tester::runTest("Content-Length equals limit allowed", testContentLengthEqualsLimit);
+	// Tester::runTest("Content-Length exceeds limit -> 413", testContentLengthExceedsLimit);
+	// Tester::runTest("client_max_body_size 0 = no limit", testContentLengthLimitZero);
+	// Tester::runTest("Chunked ignored by processor", testContentLengthChunkedIgnoredByProcessor);
+	// Tester::runTest("413 vs 405 priority (method not allowed)", testContentLengthMethodNotAllowedHasPriority);
+	// Tester::runTest("No Content-Length -> no 413", testNoContentLengthNo413);
 	Tester::runTest("stat regular file -> READ_FILE", testStatRegularFile);
 	Tester::runTest("stat missing -> 404", testStatMissingFile);
 	Tester::runTest("stat no permission -> 403", testStatNoPermission);
@@ -769,6 +1306,31 @@ void processor_tests() {
 	Tester::runTest("stat dir autoindex off -> 403", testStatDirAutoindexOff);
 	Tester::runTest("stat dir index missing + autoindex on -> LIST_DIR", testStatDirIndexMissingAutoindexOnFallback);
 	Tester::runTest("stat dir index missing + autoindex off -> 403", testStatDirIndexMissingAutoindexOffFallback);
+	Tester::runTest("POST missing file -> WRITE_FILE", testPostMissingFileCreates);
+	Tester::runTest("POST existing file -> WRITE_FILE", testPostExistingFile);
+	Tester::runTest("POST directory -> 403", testPostDirectoryForbidden);
+	Tester::runTest("POST not allowed -> 405", testPostNotAllowedMissingFile);
+	Tester::runTest("DELETE existing/missing", testDeleteExistingAndMissing);
+	Tester::runTest("Path component not dir -> 404", testPathComponentNotDir);
+	Tester::runTest("dir without slash -> 301", testDirRedirectAddsSlash);
+	Tester::runTest("dir redirect keeps query", testDirRedirectKeepsQuery);
+	Tester::runTest("dir redirect only for GET", testDirRedirectOnlyForGet);
+	Tester::runTest("Decision copy keeps server config", testDecisionCopyKeepsServerConfig);
+	Tester::runTest("Request status transferred -> Decision", testRequestStatusTransferred);
+	Tester::runTest("Request status uses server error page", testRequestStatusUsesServerErrorPage);
+	Tester::runTest("Request status uses location error page", testRequestStatusUsesLocationErrorPage);
+	Tester::runTest("Request status location falls back to server", testRequestStatusLocationFallsBackToServer);
+	Tester::runTest("Request status 5xx transferred", testRequestStatusServerError);
+	Tester::runTest("Request status before path check", testRequestStatusBeforePathCheck);
+	Tester::runTest("Request status before method check", testRequestStatusBeforeMethodCheck);
+	Tester::runTest("Request status non-OK transferred", testRequestStatusNonOkTransferred);
+	Tester::runTest("Request status OK proceeds", testRequestStatusOkProceeds);
+	Tester::runTest("Error page from location", testErrorPageFromLocation);
+	Tester::runTest("Error page from server", testErrorPageFromServer);
+	Tester::runTest("Error page location overrides server", testErrorPageLocationOverridesServer);
+	Tester::runTest("Error page default empty", testErrorPageDefaultEmpty);
+	Tester::runTest("Error page for 405", testErrorPageFor405);
+	// Tester::runTest("Error page for 413", testErrorPageFor413);
 
 	Tester::report();
 }

@@ -4,8 +4,8 @@
 #include <limits>
 
 ServerConfig::ServerConfig()
-    : listen_(80), 
-      host_(0x7F000001),
+    : listen_(8080), 
+      host_(htonl(0x7F000001)),
       server_name_("localhost"), 
       root_(""), 
       client_max_body_size_(0),
@@ -229,8 +229,6 @@ int ServerConfig::addErrorPage(const std::string &code, const std::string &page)
         return -1;
     if (toErrorStatusCode(code_, status) == -1)
         return -1;
-    if (page[0] != '/')
-        return -1;
     if (error_page_.count(status) != 0)
 	{
 		std::cerr<<"error page: repeated field\n";
@@ -273,10 +271,18 @@ int ServerConfig::setRoot(const std::string &root)
 	return 0;
 }
 
-void ServerConfig::addIndex(const std::string &index)
+int ServerConfig::addIndex(const std::string &index)
 {
-	if(!index.empty())
-		index_.push_back(index);
+
+	if (index.size() < 3 || index[0] == '.'  || 
+		index[index.size() - 1] == '.')
+		return -1;
+	if (index.find('.') == std::string::npos)
+		return -1;
+		
+	index_.push_back(index);
+	return 0;
+
 }
 
 void ServerConfig::addLocation(const LocationConfig &location)

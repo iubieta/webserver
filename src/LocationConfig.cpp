@@ -3,6 +3,8 @@
 #include <iostream>
 #include <limits>
 #include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 LocationConfig::LocationConfig()
 			: target_(""), 
@@ -18,7 +20,8 @@ LocationConfig::LocationConfig()
 			  client_max_body_set_(false),
 			  return_(),
 			  return_set_(false),
-			  error_page_()
+			  error_page_(),
+			  cgi_handlers_()
 
 {}
 
@@ -36,7 +39,8 @@ LocationConfig::LocationConfig(const LocationConfig &other)
 			  client_max_body_set_(other.client_max_body_set_),
 			  return_(other.return_),
 			  return_set_(other.return_set_),
-			  error_page_(other.error_page_)
+			  error_page_(other.error_page_),
+			  cgi_handlers_(other.cgi_handlers_)
 {}
 
 LocationConfig &LocationConfig::operator=(const LocationConfig &other)
@@ -57,6 +61,7 @@ LocationConfig &LocationConfig::operator=(const LocationConfig &other)
 		return_  = other.return_;
 		return_set_ = other.return_set_;
 		error_page_ = other.error_page_;
+		cgi_handlers_	= other.cgi_handlers_;
 	}
 	return *this;
 }
@@ -84,7 +89,8 @@ bool LocationConfig::operator==(const LocationConfig &other) const
 		&& alias_set_ == other.alias_set_
 		&& return_ == other.return_
 		&& return_set_ == other.return_set_
-		&& error_page_ == other.error_page_)
+		&& error_page_ == other.error_page_
+		&& cgi_handlers_ ==  other.cgi_handlers_)
 		return true;
 	return false;
 }
@@ -132,11 +138,11 @@ int LocationConfig::setRoot(const std::string &root)
 {
 	if(root.empty())
 		return -1;
-	if(root[0] != '/')
-	{
-		std::cerr << "root is not an absolute path\n";
-		return -1;
-	}
+	// if(root[0] != '/')
+	// {
+	// 	std::cerr << "root is not an absolute path\n";
+	// 	return -1;
+	// }
 		
 	root_ = root;
 	return 0;
@@ -248,10 +254,18 @@ void LocationConfig::setReturnSet(bool returnSet)
 	return_set_ = returnSet;
 }
 
-void LocationConfig::addIndex(const std::string &index)
+int LocationConfig::addIndex(const std::string &index)
 {
-	if(!index.empty())
-		index_.push_back(index);
+
+	if (index.size() < 3 || index[0] == '.'  || 
+		index[index.size() - 1] == '.')
+		return -1;
+	if (index.find('.') == std::string::npos)
+		return -1;
+		
+	index_.push_back(index);
+	return 0;
+
 }
 
 int LocationConfig::addMethod(const std::string &method)
@@ -308,8 +322,6 @@ int LocationConfig::setAlias(const std::string &alias)
 {
 	if (alias.empty())
 		return -1;
-	if (alias[0] != '/')
-		return -1;
 	if (alias[alias.size() - 1] != '/')
 		return -1;
 	alias_ = alias;
@@ -361,6 +373,45 @@ bool LocationConfig::getReturnSet() const
 	return return_set_;
 }
 
+const std::map<std::string, std::string> &LocationConfig::getCgiHandlers() const
+{
+	return cgi_handlers_;
+}
+
+const std::string *LocationConfig::getCgiInterprete(const std::string &extension) const
+{
+	std::map<std::string, std::string>::const_iterator it = cgi_handlers_.find(extension);
+
+	if(it != cgi_handlers_.end())
+		return &(it->second);
+	return NULL;
+}
+
+int	LocationConfig::addCgiHandler(const std::string &extension,
+		const std::string &path)
+{
+	struct stat	info;
+
+	if (extension.empty() || path.empty())
+		return (-1);
+	if (extension.size() < 2 || extension[0] != '.')
+		return (-1);
+	if (extension.find('/') != std::string::npos)
+		return (-1);
+	if (cgi_handlers_.count(extension) != 0)
+		return (-1);
+	if (path[0] != '/')
+		return (-1);
+	if (stat(path.c_str(), &info) == -1)
+		return (-1);
+	if (!S_ISREG(info.st_mode))
+		return (-1);
+	if (access(path.c_str(), X_OK) == -1)
+		return (-1);
+	cgi_handlers_.insert(std::make_pair(extension, path));
+	return (0);
+}
+
 void LocationConfig::setClientMaxBodySet(bool clientMaxbodySet)
 {
 	client_max_body_set_ = clientMaxbodySet;
@@ -395,9 +446,6 @@ int LocationConfig::addErrorPage(const std::string &code, const std::string &pag
         return -1;
     if(toErrorStatusCode(code_, status) == -1)
 		return -1;
-	
-    if (page[0] != '/')
-        return -1;
     
     if (error_page_.count(status) != 0)
 	{

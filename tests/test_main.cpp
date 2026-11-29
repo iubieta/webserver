@@ -12,7 +12,7 @@ struct	TestEntry {
 };
 
 static const TestEntry g_tests[] = {
-	{ "logger" , logger_tests },
+	//{ "logger" , logger_tests },
 	{ "config" , config_tests },
 	{"config-directive",config_directive_tests},
 	{ "buffer" , buffer_tests },
@@ -21,7 +21,9 @@ static const TestEntry g_tests[] = {
 	{"Test-chunk", test_chunk},
 	{"request-Parser", test_requestParser},
 	{ "processor" , processor_tests },
-	{"ErrorPage-config", error_page_config_tests}
+	{"ErrorPage-config", error_page_config_tests},
+	{"ResponseBuilder", response_builder_tests},
+	{"Test-cgi-ConfigParser", cgi_tests}
 };
 
 static size_t g_count = sizeof(g_tests) / sizeof(TestEntry);

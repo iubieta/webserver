@@ -4,15 +4,14 @@
 #ifndef DECISION_HPP
 #define DECISION_HPP
 
+#include "ServerConfig.hpp"
 #include "http_status_codes.hpp"
-#include <map>
 #include <string>
 #include <vector>
 
 // Forward declarations to avoid circular includes
 class LocationConfig;
 
-// TODO: define a handler list
 enum e_handler {
 	UNPROCESSED,
 	READ_FILE,		// Requires disk_path
@@ -28,13 +27,17 @@ class Decision {
 		e_status_code	status_;
 		e_handler		handler_;
 		
+		std::string		target_;
 		std::string		disk_path_;
 		std::string		redir_url_;
+		std::string		error_page_;
 	
 		std::vector<std::string>	allowed_methods_;
 
-		// Resolved context from Processor (pointer modifiable, pointed-to content const)
-		const LocationConfig* location_;
+		std::string		body_;
+
+		const ServerConfig*		server_cfg_;
+		const LocationConfig*	location_;
 	
 	public:
 		
@@ -48,21 +51,27 @@ class Decision {
 		void setStatus(e_status_code status);
 		void setHandler(e_handler handler);
 
+		void setTarget(const std::string& disk_path);
 		void setDiskPath(const std::string& disk_path);
 		void setRedirURL(const std::string& redir_url);
-
+		void setErrorPage(const std::string& error_page);
+		void setError(e_status_code error);
 		void addAllowedMethod(const std::string& method);
-
-		void setLocationConfig(const LocationConfig* locationConfig);
+		void setBody(const std::string& body);
+		void setServerConfig(const ServerConfig* server_config);
+		void setLocationConfig(const LocationConfig* location_config);
 
 		// Getters
 		e_status_code getStatus() const;
 		e_handler getHandler() const;
 	
+		const std::string &getTarget() const;
 		const std::string &getDiskPath() const;
 		const std::string &getRedirURL() const;
+		const std::string &getErrorPage() const;
 		const std::vector<std::string> &getAllowedMethods() const;
-
+		const std::string &getBody() const;
+		const ServerConfig* getServerConfig() const;
 		const LocationConfig* getLocationConfig() const;
 
 
