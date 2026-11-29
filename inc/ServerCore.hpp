@@ -10,6 +10,7 @@
 #include "Connection.hpp"
 #include "ListeningSocket.hpp"
 #include "ServerConfig.hpp"
+#include "CgiManager.hpp"
 
 #define EVENTS_MAX 100
 #define TIMEOUT_EPOLL 500
@@ -30,6 +31,9 @@ private:
 	std::vector<ServerConfig>		configs_;
 	std::map<int, Listener>			socks_;
 	std::map<int, Connection*>		conns_;
+	CgiManager						cgi_;
+	size_t							next_conn_id_;
+	CgiManager::EventToken			next_event_tok_;
 
 	ServerCore(const ServerCore &other);
 	ServerCore& operator=(const ServerCore &other);
@@ -37,8 +41,6 @@ private:
 	int		createEvent(int fd, uint32_t mask);
 	int		modifyEvent(int fd, uint32_t mask);
 	int		deleteEvent(int fd);
-
-	
 
 	void	initSockets();
 	void	cleanSocket();

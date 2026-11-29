@@ -10,6 +10,8 @@
 #include <sys/types.h>
 
 #include "Buffer.hpp"
+#include "CgiEnvironmentBuilder.hpp"
+#include "CgiManager.hpp"
 #include "HttpResponse.hpp"
 #include "Processor.hpp"
 #include "ResponseBuilder.hpp"
@@ -32,8 +34,11 @@ enum e_conn_state
 class Connection {
 private:
 	// ServerCore related
+	size_t				id_;
 	int					fd_;
+	CgiEnvironmentBuilder::ConnectionInfo info_;
 	const ServerConfig*		config_;
+	CgiManager*			cgi_;
 
 	bool				closed_;
 	Buffer				read_buff_;
@@ -58,11 +63,16 @@ private:
 
 public:
 	// TODO: add ServerConfig to the constructor
-	Connection(int fd, const ServerConfig* config);
+	Connection(size_t id, int fd, CgiEnvironmentBuilder::ConnectionInfo info, 
+		const ServerConfig* config, CgiManager* cgi);
 	~Connection();
 
 	// Status control
-	int			getFd() const;
+	int					getFd() const;
+	size_t					getId() const;
+	CgiManager*			getCgi() const;
+	CgiEnvironmentBuilder::ConnectionInfo					getInfo() const;
+
 	bool		isClosed() const;	// Client closed the connection
 	bool		wantsWrite() const;	// There is data on the write buffer
 	time_t		getLastActivity() const;

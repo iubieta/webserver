@@ -9,7 +9,14 @@
 #include <cerrno>
 
 // Constructors ---------------------------------------------------------------
-Connection::Connection(int fd, const ServerConfig* config) : fd_(fd), config_(config),
+Connection::Connection(
+		size_t id,
+		int fd, 
+		CgiEnvironmentBuilder::ConnectionInfo info, 
+		const ServerConfig* config,
+		CgiManager *cgi
+	) : 
+	id_(id), fd_(fd), info_(info), config_(config), cgi_(cgi),
 	closed_(false), last_activity_(time(NULL)), state_(READING_HEADERS), 
 	parser_(), request_(), processor_(config), decision_(), response_(),
 	last_io_error_(0), process_data_(false)
@@ -30,8 +37,20 @@ Connection::~Connection() {
 // Public methods -------------------------------------------------------------
 
 // Status control
+size_t Connection::getId() const {
+	return id_;
+}
+
 int Connection::getFd() const {
 	return fd_;
+}
+
+CgiManager* Connection::getCgi() const {
+	return cgi_;
+}
+
+CgiEnvironmentBuilder::ConnectionInfo Connection::getInfo() const {
+	return info_;
 }
 
 bool Connection::isClosed() const {

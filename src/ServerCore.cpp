@@ -4,19 +4,26 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <stdexcept>
 #include <string>
 #include <sys/epoll.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #include <vector>
 #include <sstream>
+#include <arpa/inet.h>
 
 #include "../inc/ServerCore.hpp"
 #include "../inc/log_macros.hpp"
 #include "../inc/signal.hpp"
 
 // Constructors ---------------------------------------------------------------
-ServerCore::ServerCore(std::vector<ServerConfig> configs) : configs_(configs) {
+ServerCore::ServerCore(std::vector<ServerConfig> configs) : 
+	configs_(configs),
+	next_conn_id_(0),
+	next_event_tok_(0)
+{
 	epoll_fd_ = epoll_create(1);
 	if (epoll_fd_ < 0) {
 		throw std::runtime_error("epoll creation failed");
@@ -136,14 +143,32 @@ void ServerCore::closeConnections() {
 	}
 }
 
+bool getPeerInfo(int conn_fd, CgiEnvironmentBuilder::ConnectionInfo &info) {
+	struct sockaddr_in addr;
+	socklen_t len = sizeof(addr);
+	if (getpeername(conn_fd, reinterpret_cast<struct sockaddr*>(&addr), &len) == -1) {
+		LOG_WARNING("ServerCore: getpeername failed, " << strerror(errno));
+		return false;
+	}
+
+	char ip[INET_ADDRSTRLEN];
+	if (inet_ntop(AF_INET, &addr.sin_addr, ip, sizeof(ip)) == NULL) {
+		LOG_WARNING("ServerCore: inet_ntop failed, " << strerror(errno));
+		return false;
+	}
+	info.remoteAddress = ip;
+	return true;
+}
+
 int ServerCore::handleSocketEvent(int fd)
 {
-	std::map<int, Listener>::iterator	it;
-	const ListeningSocket				*ls;
-	std::ostringstream					msg;
-	int									conn_fd;
-	int									flags;
-	int									saved_error;
+	std::map<int, Listener>::iterator		it;
+	const ListeningSocket					*ls;
+	std::ostringstream						msg;
+	int										conn_fd;
+	CgiEnvironmentBuilder::ConnectionInfo	conn_info;
+	int										flags;
+	int										saved_error;
 
 	LOG_DEBUG("ServerCore: handling socket event -> port: " 
 		<< socks_.at(fd).cfg_->getListen());
@@ -188,6 +213,12 @@ int ServerCore::handleSocketEvent(int fd)
 	}
 	LOG_DEBUG("ServerCore: connection fd set as non-blocking");
 
+	if (getPeerInfo(conn_fd, conn_info) == false) {
+		LOG_WARNING("ServerCore: getting peer info failed");
+		close(conn_fd);
+		return -1;
+	}
+
 	if (createEvent(conn_fd, EPOLLIN) < 0)
 	{
 		saved_error = errno;
@@ -199,7 +230,7 @@ int ServerCore::handleSocketEvent(int fd)
 		return -1;
 	}
 
-	conns_[conn_fd] = new Connection(conn_fd, it->second.cfg_);
+	conns_[conn_fd] = new Connection(++next_conn_id_, conn_fd, conn_info, it->second.cfg_, &cgi_);
 	LOG_INFO("port " << ls->getPort() 
 		<< ": new connection stablished"
 	);
