@@ -24,7 +24,9 @@ SRCS	:= 	main.cpp ServerCore.cpp \
 			Request.cpp RequestLine.cpp OriginForm.cpp Headers.cpp AbsoluteForm.cpp \
 			Response.cpp HttpResponse.cpp Decision.cpp http_status_codes.cpp \
 			mime_types.cpp file_utils.cpp ResponseBuilder.cpp \
-			path_utils.cpp Processor.cpp signal.cpp
+			path_utils.cpp Processor.cpp signal.cpp \
+			CgiEnvironmentBuilder.cpp CgiExecArguments.cpp CgiLaunchData.cpp \
+			CgiManager.cpp CgiProcess.cpp CgiResponseParser.cpp
 
 OBJS	:= $(SRCS:%.cpp=$(OBJ_DIR)/%.o)
 DEPS	:= $(OBJS:.o=.d)
