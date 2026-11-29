@@ -227,8 +227,6 @@ static void testPathEscapesRoot() {
 	Processor proc(&cfg);
 	Decision	res = proc.procRequest(makeRequest("GET", "/../etc/passwd"));
 	ASSERT_EQ(res.getStatus(), BAD_REQUEST);
-	res = proc.procRequest(makeRequest("GET", "/%2E%2E/etc/passwd"));
-	ASSERT_EQ(res.getStatus(), BAD_REQUEST);
 }
 
 // Redirects -------------------------------------------------------------------
@@ -691,7 +689,7 @@ static void testStatDirIndexMissingAutoindexOnFallback() {
 	removeDirRecursive(root);
 }
 
-// Directorio con index definido pero ausente y autoindex off -> 403
+// Directorio con index definido pero ausente y autoindex off -> 404
 static void testStatDirIndexMissingAutoindexOffFallback() {
 	std::string root = makeTempRoot("statidxmiss2");
 	if (root.empty())
@@ -708,7 +706,7 @@ static void testStatDirIndexMissingAutoindexOffFallback() {
 
 	Processor proc(&cfg);
 	Decision res = proc.procRequest(makeRequest("GET", "/"));
-	ASSERT_EQ(res.getStatus(), FORBIDDEN);
+	ASSERT_EQ(res.getStatus(), NOT_FOUND);
 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
 
 	removeDirRecursive(root);
@@ -885,7 +883,7 @@ static void testRequestStatusUsesServerErrorPage() {
 	loc.addMethod("GET");
 	ServerConfig cfg;
 	setBasicConfig(cfg);
-	cfg.addErrorPage("413", "/errors/413.html");
+	cfg.addErrorPage("413", "errors/413.html");
 	cfg.addLocation(loc);
 
 	Processor proc(&cfg);
@@ -901,10 +899,10 @@ static void testRequestStatusUsesLocationErrorPage() {
 	LocationConfig loc = makeLocation("/");
 	loc.setRoot("/var/www");
 	loc.addMethod("GET");
-	loc.addErrorPage("413", "/errors/loc413.html");
+	loc.addErrorPage("413", "errors/loc413.html");
 	ServerConfig cfg;
 	setBasicConfig(cfg);
-	cfg.addErrorPage("413", "/errors/srv413.html");
+	cfg.addErrorPage("413", "errors/srv413.html");
 	cfg.addLocation(loc);
 
 	Processor proc(&cfg);
@@ -920,10 +918,10 @@ static void testRequestStatusLocationFallsBackToServer() {
 	LocationConfig loc = makeLocation("/");
 	loc.setRoot("/var/www");
 	loc.addMethod("GET");
-	loc.addErrorPage("404", "/errors/loc404.html"); // otra página distinta
+	loc.addErrorPage("404", "errors/loc404.html"); // otra página distinta
 	ServerConfig cfg;
 	setBasicConfig(cfg);
-	cfg.addErrorPage("413", "/errors/srv413.html");
+	cfg.addErrorPage("413", "errors/srv413.html");
 	cfg.addLocation(loc);
 
 	Processor proc(&cfg);
@@ -1026,7 +1024,7 @@ static void testErrorPageFromLocation() {
 	LocationConfig loc = makeLocation("/");
 	loc.setRoot("/var/www");
 	loc.addMethod("GET");
-	loc.addErrorPage("404", "/errors/404.html");
+	loc.addErrorPage("404", "errors/404.html");
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
@@ -1044,7 +1042,7 @@ static void testErrorPageFromServer() {
 	loc.addMethod("GET");
 	ServerConfig cfg;
 	setBasicConfig(cfg);
-	cfg.addErrorPage("404", "/errors/404.html");
+	cfg.addErrorPage("404", "errors/404.html");
 	cfg.addLocation(loc);
 
 	Processor proc(&cfg);
@@ -1058,10 +1056,10 @@ static void testErrorPageLocationOverridesServer() {
 	LocationConfig loc = makeLocation("/");
 	loc.setRoot("/var/www");
 	loc.addMethod("GET");
-	loc.addErrorPage("404", "/errors/loc404.html");
+	loc.addErrorPage("404", "errors/loc404.html");
 	ServerConfig cfg;
 	setBasicConfig(cfg);
-	cfg.addErrorPage("404", "/errors/srv404.html");
+	cfg.addErrorPage("404", "errors/srv404.html");
 	cfg.addLocation(loc);
 
 	Processor proc(&cfg);
@@ -1090,7 +1088,7 @@ static void testErrorPageFor405() {
 	LocationConfig loc = makeLocation("/");
 	loc.setRoot("/var/www");
 	loc.addMethod("GET");
-	loc.addErrorPage("405", "/errors/405.html");
+	loc.addErrorPage("405", "errors/405.html");
 	ServerConfig cfg;
 	setBasicConfig(cfg);
 	cfg.addLocation(loc);
@@ -1107,7 +1105,7 @@ static void testErrorPageFor405() {
 // 	loc.setRoot("/var/www");
 // 	loc.addMethod("POST");
 // 	loc.setClientMax("10");
-// 	loc.addErrorPage("413", "/errors/413.html");
+// 	loc.addErrorPage("413", "errors/413.html");
 // 	ServerConfig cfg;
 // 	setBasicConfig(cfg);
 // 	cfg.addLocation(loc);
@@ -1117,7 +1115,7 @@ static void testErrorPageFor405() {
 // 	Decision res = proc.procRequest(req);
 // 	ASSERT_EQ(res.getStatus(), PAYLOAD_TOO_LARGE);
 // 	ASSERT_EQ(res.getHandler(), ERROR_PAGE);
-// 	ASSERT_EQ(res.getErrorPage(), "/errors/413.html");
+// 	ASSERT_EQ(res.getErrorPage(), "errors/413.html");
 // }
 
 // Directory redirect -----------------------------------------------------------

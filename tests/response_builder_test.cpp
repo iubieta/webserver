@@ -321,7 +321,7 @@ static void testReadMissingFileUsesConfiguredErrorPage()
 
 	ServerConfig cfg;
 	cfg.setRoot(root + "/");
-	cfg.addErrorPage("404", "/errors/404.html");
+	cfg.addErrorPage("404", "errors/404.html");
 
 	ResponseBuilder builder;
 	Decision decision = makeReadDecision(root + "/missing.html");
