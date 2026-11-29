@@ -274,6 +274,7 @@ Decision Processor::procRequest(const Request& req) {
 			default:
 				res.setError(METHOD_NOT_ALLOWED);
 				return res;
+			// TODO: implement HEAD method
 		}
 	}
 	// Target is neither a directory nor a regular file (fifo, socket...)

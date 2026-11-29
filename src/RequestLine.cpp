@@ -205,7 +205,7 @@ bool RequestLine::isValidMethod(const std::string &method) const
 
 bool RequestLine::isImplementedMethod(const std::string &method) const
 {
-	if (method == "GET" || method == "POST" || method == "DELETE")
+	if (method == "GET" || method == "HEAD" || method == "POST" || method == "DELETE")
 		return true;
 	return false;
 }
