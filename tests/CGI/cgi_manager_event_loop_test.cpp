@@ -1,3 +1,6 @@
+#include "CgiRequestTarget.hpp"
+#include "Processor.hpp"
+#include "OriginForm.hpp"
 #include "CgiManager.hpp"
 #include "CgiDebug.hpp"
 #include "Request.hpp"
@@ -123,7 +126,52 @@ private:
     Harness& operator=(const Harness&);
 };
 
+// Exercise the actual parser target representation and CGI routing contract.
+static void testRoutingAndRawQuery() {
+    ServerConfig server;
+    server.setListen("8080");
+    server.setServerName("localhost");
+    LocationConfig location;
+    assert(location.setTarget("/tests/CGI/fixtures/") == 0);
+    char root[4096];
+    assert(getcwd(root, sizeof(root)) != NULL);
+    assert(location.setRoot(root) == 0);
+    assert(location.addMethod("GET") == 0);
+    assert(location.addCgiHandler(".sh", "/bin/sh") == 0);
+    server.addLocation(location);
+    Processor processor(&server);
+    OriginForm form;
+    std::vector<std::string> tokens;
+    tokens.push_back("GET");
+    tokens.push_back("/tests/CGI/fixtures/cwd.sh/extra?a%3Db+c%2Bd");
+    tokens.push_back("HTTP/1.1");
+    assert(form.requestLine(tokens) == 0);
+    Request request;
+    request.setRequest(form.getRequest());
+    request.setPath(form.getPath());
+    request.setQuery(form.getQuery());
+    request.setMethod(form.getMethod());
+    request.setVersion(form.getVersion());
+    Decision decision = processor.procRequest(request);
+    assert(decision.getHandler() == CGI);
+    assert(decision.getCgiScriptName() == "/tests/CGI/fixtures/cwd.sh");
+    assert(decision.getCgiPathInfo() == "/extra");
+    assert(cgiRawQuery(request) == "a%3Db+c%2Bd");
+    CgiEnvironmentBuilder::ConnectionInfo connection;
+    connection.remoteAddress = "192.0.2.10";
+    CgiLaunchData data;
+    assert(data.build(request, decision, connection) == CgiLaunchData::CGI_LAUNCH_OK);
+    assert(data.arguments().size() == 4);
+    assert(data.arguments()[2] == "a=b" && data.arguments()[3] == "c+d");
+    bool found = false;
+    for (std::size_t i = 0; i < data.environment().size(); ++i)
+        if (data.environment()[i] == "QUERY_STRING=a%3Db+c%2Bd")
+            found = true;
+    assert(found);
+}
+
 int main() {
+    testRoutingAndRawQuery();
     signal(SIGPIPE, SIG_IGN);
     Harness h;
     ServerConfig server; server.setListen("8080"); server.setServerName("localhost");
@@ -157,14 +205,23 @@ int main() {
     for (int i = 0; i < 2000 && !h.results.count(105); ++i) h.cycle();
     assert(h.results[105] == "Content-Type: text/plain\r\n\r\nrelative file OK\n");
     close(cwd);
-    // A missing working directory must report a launch error, not success.
+    // A missing working directory must report a child failure, not success.
     int missing = h.connectClient(106, false);
     d.setDiskPath("tests/CGI/fixtures/nonexistent-directory/script.sh");
     assert(h.manager.start(106, get, d, c) == M::CGI_START_STARTED);
     h.registerPending();
     for (int i = 0; i < 2000 && !h.failures.count(106); ++i) h.cycle();
-    assert(h.failures.count(106) && h.failures[106] == M::CGI_RESULT_EXEC_ERROR);
+    assert(h.failures.count(106) && h.failures[106] == M::CGI_RESULT_CHILD_ERROR);
     close(missing);
+    // A missing interpreter also exits without writing to the notification pipe.
+    int badExec = h.connectClient(107, false);
+    d.setDiskPath("tests/CGI/fixtures/cwd.sh");
+    d.setCgiInterpreter("/nonexistent-cgi-interpreter");
+    assert(h.manager.start(107, get, d, c) == M::CGI_START_STARTED);
+    h.registerPending();
+    for (int i = 0; i < 2000 && !h.failures.count(107); ++i) h.cycle();
+    assert(h.failures.count(107) && h.failures[107] == M::CGI_RESULT_CHILD_ERROR);
+    close(badExec);
     d.setCgiInterpreter("/bin/cat"); d.setDiskPath("/dev/stdin");
     // Start another execution and shut down while its endpoints are registered.
     int last = h.connectClient(104, false);
@@ -174,6 +231,6 @@ int main() {
     for (int i = 0; i < 2000 && (!h.manager.shutdownComplete() || !h.clients.empty()); ++i) h.cycle();
     assert(h.manager.shutdownComplete() && h.clients.empty());
     assert(h.manager.size() == 0 && h.manager.eventCount() == 0 && h.manager.bufferedOutputBytes() == 0);
-    assert(h.results.size() == 2 && h.failures.size() == 1);
+    assert(h.results.size() == 2 && h.failures.size() == 2);
     int status; assert(waitpid(-1, &status, WNOHANG) == -1 && errno == ECHILD);
 }
