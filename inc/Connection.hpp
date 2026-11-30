@@ -31,12 +31,14 @@ enum e_conn_state
 	FINALIZAED
 };
 
+typedef CgiEnvironmentBuilder::ConnectionInfo ConnInfo;
+
 class Connection {
 private:
 	// ServerCore related
 	size_t				id_;
 	int					fd_;
-	CgiEnvironmentBuilder::ConnectionInfo info_;
+	ConnInfo			info_;
 	const ServerConfig*		config_;
 	CgiManager*			cgi_;
 
@@ -63,15 +65,15 @@ private:
 
 public:
 	// TODO: add ServerConfig to the constructor
-	Connection(size_t id, int fd, CgiEnvironmentBuilder::ConnectionInfo info, 
+	Connection(size_t id, int fd, ConnInfo info, 
 		const ServerConfig* config, CgiManager* cgi);
 	~Connection();
 
 	// Status control
 	int					getFd() const;
-	size_t					getId() const;
+	size_t				getId() const;
 	CgiManager*			getCgi() const;
-	CgiEnvironmentBuilder::ConnectionInfo					getInfo() const;
+	ConnInfo			getInfo() const;
 
 	bool		isClosed() const;	// Client closed the connection
 	bool		wantsWrite() const;	// There is data on the write buffer
