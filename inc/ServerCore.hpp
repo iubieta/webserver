@@ -55,21 +55,20 @@ private:
 	ServerCore(const ServerCore &other);
 	ServerCore& operator=(const ServerCore &other);
 
-	int		createEvent(int fd, uint32_t mask);
-	int		modifyEvent(int fd, uint32_t mask);
+	int		createEvent(int fd, EventToken tok, uint32_t mask);
+	int		modifyEvent(int fd, EventToken tok, uint32_t mask);
 	int		deleteEvent(int fd);
 
 	void	initSockets();
-	void	registerListener(ListeningSocket *ls, ServerConfig* cfg);
-
-	void	registerConnection(Connection *conn);
+	void	registerListener(EventToken tok, ListeningSocket *ls, ServerConfig* cfg);
+	void	registerConnection(EventToken tok, Connection *conn);
 	void	cleanConnection(EventToken tok);
 	void	closeSockets();
 	void	closeConnections();
 
 
-	int		handleSocketEvent(EventToken tok);
-	int 	handleConnectionEvent(struct epoll_event &eve);
+	int		handleSocketEvent(epoll_event &event);
+	int 	handleConnectionEvent(epoll_event &event);
 	void timeConnections();
 
 	int processConnections();

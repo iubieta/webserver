@@ -39,17 +39,29 @@ ServerCore::~ServerCore() {
 // Private Methods ------------------------------------------------------------
 
 // Event handlers
-int ServerCore::createEvent(int fd, uint32_t mask) {
+int ServerCore::createEvent(int fd, EventToken tok, uint32_t mask) {
+	LOG_DEBUG("ServerCore: creating epoll_event ->"
+		<< " MASK: " << mask
+		<< " fd: " << fd
+		<< " token: " << tok
+	);
 	struct epoll_event	event = {};
 	event.events = mask;
 	event.data.fd = fd;
+	event.data.u64 = tok;
 	return epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, event.data.fd, &event);
 }
 
-int ServerCore::modifyEvent(int fd, uint32_t mask) {
+int ServerCore::modifyEvent(int fd, EventToken tok, uint32_t mask) {
+	LOG_DEBUG("ServerCore: modifying epoll_event ->"
+		<< " MASK: " << mask
+		<< " fd: " << fd
+		<< " token: " << tok
+	);
 	struct epoll_event	event = {};
 	event.events = mask;
 	event.data.fd = fd;
+	event.data.u64 = tok;
 	return epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, event.data.fd, &event);
 }
 
@@ -57,7 +69,7 @@ int ServerCore::deleteEvent(int fd) {
 	return epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, NULL);
 }
 
-void ServerCore::registerListener(ListeningSocket *ls, ServerConfig* cfg) {
+void ServerCore::registerListener(EventToken tok, ListeningSocket *ls, ServerConfig* cfg) {
 	Endpoint ep;
 	ep.type_ = EP_LISTENER;
 	ep.fd_ = ls->getFd();
@@ -65,8 +77,6 @@ void ServerCore::registerListener(ListeningSocket *ls, ServerConfig* cfg) {
 	//ep.channel_ = not relevant;
 	
 	Listener listener(ls, cfg);
-	EventToken tok = ++next_event_tok_;
-	
 	endpoints_.insert(std::pair<EventToken, Endpoint>(tok, ep));
 	socks_.insert(std::pair<EventToken, Listener>(tok, listener));
 }
@@ -82,7 +92,6 @@ void ServerCore::initSockets() {
 
 		// Create new socket
 		ListeningSocket *ls = new ListeningSocket(it->getHost(), it->getListen());
-		// If socket setup fails, warn and delete the pointer
 		if (!ls->setup()) {
 			LOG_WARNING("ServerCore: socket init failed");
 			delete ls;
@@ -90,12 +99,15 @@ void ServerCore::initSockets() {
 		}
 		
 		// Add the socket to epoll monitoring
-		struct epoll_event	event;
-		memset(&event, 0, sizeof(event));
-		event.events = EPOLLIN;
-		event.data.fd = ls->getFd();
+		// struct epoll_event	event;
+		// memset(&event, 0, sizeof(event));
+		// event.events = EPOLLIN;
+		// event.data.fd = ls->getFd();
+		// if (epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, event.data.fd, &event) < 0) {
+		
 		// If epoll adding fails delete the socket
-		if (epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, event.data.fd, &event) < 0) {
+		EventToken token = ++next_event_tok_;
+		if (createEvent(ls->getFd(), token, EPOLLIN) < 0) {
 			int err = errno;
 			LOG_WARNING("ServerCore: epoll_ctl failed, " 
 				<< "fd: " << ls->getFd()
@@ -106,44 +118,49 @@ void ServerCore::initSockets() {
 		}
 		
 		// Add the socket to listening socket map
-		registerListener(ls, &(*it));
-		LOG_DEBUG("ServerCore: socket initiated -> fd: " << ls->getFd());
+		registerListener(token, ls, &(*it));
+		LOG_DEBUG("ServerCore: socket initiated ->"
+			<< " token: " << token
+			<< " fd: " << ls->getFd());
 	}
 }
 
 // Connection cleaning 
-void ServerCore::cleanConnection(int fd)
+void ServerCore::cleanConnection(EventToken token)
 {
-	std::map<int, Connection*>::iterator	it;
-	std::ostringstream					msg;
-	int									saved_error;
+	std::map<EventToken, Connection*>::iterator	it;
+	int										saved_error;
 
-	LOG_DEBUG("ServerCore: cleaning connection -> fd: " << fd);
-	it = conns_.find(fd);
+	LOG_DEBUG("ServerCore: cleaning connection -> token: " << token);
+	it = conns_.find(token);
 	if (it == conns_.end())
 	{
 		LOG_WARNING("ServerCore: fd not found in connection map");
 		return;
 	}
+	Connection *conn = it->second;
 
-	if (deleteEvent(fd) < 0)
+	if (deleteEvent(token) < 0)
 	{
 		saved_error = errno;
 		LOG_WARNING("ServerCore: epoll deletion failed, " << strerror(saved_error));
 	}
 
-	// Aunque falle la retirada de epoll, intentamos liberar el cliente.
-	it->second->disconnect();
-	delete it->second;
-	conns_.erase(it);
+	conn->disconnect();
+	delete conn;
+	conns_.erase(token);
+	endpoints_.erase(token);
 	LOG_INFO("connection closed");
 }
 
 void ServerCore::closeSockets() {
 	LOG_DEBUG("ServerCore: closing sockets");
 	while (!socks_.empty()) {
-		delete socks_.begin()->second.sock_;
-		socks_.erase(socks_.begin());
+		EventToken token = socks_.begin()->first;
+		Listener ls = socks_.begin()->second;
+		delete ls.sock_;
+		socks_.erase(token);
+		endpoints_.erase(token);
 	}
 }
 
@@ -172,31 +189,34 @@ bool getPeerInfo(int conn_fd, CgiEnvironmentBuilder::ConnectionInfo &info) {
 	return true;
 }
 
-void ServerCore::registerConnection(Connection* conn) {
+void ServerCore::registerConnection(EventToken token, Connection* conn) {
 	Endpoint ep;
 	ep.type_ = EP_CLIENT;
 	ep.fd_ = conn->getFd();
 	ep.conn_id_ = conn->getId();
 	//ep.channel_ = not relevant;
 	
-	EventToken tok = ++next_event_tok_;
-	endpoints_.insert(std::pair<EventToken, Endpoint>(tok, ep));
-	conns_.insert(std::pair<EventToken, Connection*>(tok, conn));
+	endpoints_.insert(std::pair<EventToken, Endpoint>(token, ep));
+	conns_.insert(std::pair<EventToken, Connection*>(token, conn));
 }
 
-int ServerCore::handleSocketEvent(int fd)
+int ServerCore::handleSocketEvent(epoll_event &event)
 {
-	std::map<int, Listener>::iterator		it;
+	int	fd = event.data.fd;
+	EventToken token = event.data.u64;
+	
+	std::map<EventToken, Listener>::iterator		it;
 	const ListeningSocket					*ls;
-	std::ostringstream						msg;
+	
 	int										conn_fd;
 	CgiEnvironmentBuilder::ConnectionInfo	conn_info;
 	int										flags;
 	int										saved_error;
 
-	LOG_DEBUG("ServerCore: handling socket event -> port: " 
-		<< socks_.at(fd).cfg_->getListen());
-	it = socks_.find(fd);
+	LOG_DEBUG("ServerCore: handling socket event -> "
+		<< "token: " << event.data.u64
+		<< "port: " << socks_.at(fd).cfg_->getListen());
+	it = socks_.find(token);
 	if (it == socks_.end())
 	{
 		LOG_WARNING("ServerCore: fd not found in socket map");
@@ -219,6 +239,7 @@ int ServerCore::handleSocketEvent(int fd)
 	}
 	LOG_DEBUG("ServerCore: client accepted -> connection fd: " << conn_fd);
 
+	// Reads actual fd flags
 	flags = fcntl(conn_fd, F_GETFL, 0);
 	if (flags < 0)
 	{
@@ -243,18 +264,17 @@ int ServerCore::handleSocketEvent(int fd)
 		return -1;
 	}
 
-	if (createEvent(conn_fd, EPOLLIN) < 0)
+	EventToken conn_token = ++next_event_tok_;
+	if (createEvent(conn_fd, conn_token, EPOLLIN) < 0)
 	{
 		saved_error = errno;
 		LOG_WARNING("ServerCore: epoll ADD failed, " << strerror(saved_error));
-
-		// Todavía no hay una Connection propietaria de este descriptor.
-		// Lo cerramos para no dejarlo abierto en esta salida de error.
 		close(conn_fd);
 		return -1;
 	}
 
-	conns_[conn_fd] = new Connection(++next_conn_id_, conn_fd, conn_info, it->second.cfg_, &cgi_);
+	Connection* conn = new Connection(++next_conn_id_, conn_fd, conn_info, it->second.cfg_, &cgi_);
+	registerConnection(conn_token, conn);
 	LOG_INFO("port " << ls->getPort() 
 		<< ": new connection stablished"
 	);
@@ -262,18 +282,21 @@ int ServerCore::handleSocketEvent(int fd)
 }
 
 // Connections events handler
-int ServerCore::handleConnectionEvent(struct epoll_event &event)
+int ServerCore::handleConnectionEvent(epoll_event &event)
 {
-	std::map<int, Connection*>::iterator	it;
+	int fd = event.data.fd;
+	EventToken token = event.data.u64;
+
+	std::map<EventToken, Connection*>::iterator	it;
 	Connection							*conn;
-	std::ostringstream					msg;
 	ssize_t								io_bytes;
-	int									fd;
 	int									saved_error;
 
-	LOG_DEBUG("ServerCore: handling connection event -> fd: " << event.data.fd);
-	fd = event.data.fd;
-	it = conns_.find(fd);
+	LOG_DEBUG("ServerCore: handling connection event -> "
+		<< "token: " << token
+		<< "fd: " << fd);
+
+	it = conns_.find(token);
 	if (it == conns_.end())
 	{
 		LOG_WARNING("ServerCore: fd not found in connection map");
@@ -284,7 +307,7 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 	if (event.events & EPOLLERR)
 	{
 		LOG_DEBUG("ServerCore: event type -> EPOLLERR");
-		cleanConnection(fd);
+		cleanConnection(token);
 		return -1;
 	}
 
@@ -297,7 +320,7 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 		if (io_bytes < 0)
 		{
 			//LOG_WARNING("ServerCore: recv failed, ");
-			cleanConnection(fd);
+			cleanConnection(token);
 			return -1;
 		}
 
@@ -309,11 +332,11 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 			// para enviarla. El fin de lectura no prohíbe escribir.
 			if (conn->wantsWrite())
 			{
-				if (modifyEvent(fd, EPOLLOUT) < 0)
+				if (modifyEvent(fd, token, EPOLLOUT) < 0)
 				{
 					saved_error = errno;
 					LOG_WARNING("ServerCore: epoll MOD failed, " << strerror(saved_error));
-					cleanConnection(fd);
+					cleanConnection(token);
 					return -1;
 				}
 				return 0;
@@ -321,7 +344,7 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 
 			// Política actual: sin respuesta pendiente, cerramos.
 			// No completamos una petición truncada usando EOF.
-			cleanConnection(fd);
+			cleanConnection(token);
 			return 0;
 		}
 
@@ -331,7 +354,7 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 	if (event.events & EPOLLHUP)
 	{
 		LOG_DEBUG("ServerCore: event type -> EPOLLHUP");
-		cleanConnection(fd);
+		cleanConnection(token);
 		return 0;
 	}
 
@@ -344,7 +367,7 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 		if (io_bytes < 0)
 		{
 			// LOG_WARNING("ServerCore: send failed, ");
-			cleanConnection(fd);
+			cleanConnection(token);
 			return -1;
 		}
 
@@ -354,21 +377,21 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 			// desconexión. Cerramos por política para evitar repetir
 			// indefinidamente una escritura sin progreso.
 			// LOG_WARNING("ServerCore: send made no progress");
-			cleanConnection(fd);
+			cleanConnection(token);
 			return -1;
 		}
 
 		if (!conn->wantsWrite())
 		{
 			LOG_DEBUG("ServerCore: response sending finished");
-			if (modifyEvent(fd, EPOLLIN) < 0)
+			if (modifyEvent(fd, token, EPOLLIN) < 0)
 			{
 				saved_error = errno;
 				LOG_WARNING("ServerCore: epoll MOD failed, " << strerror(saved_error));
-				cleanConnection(fd);
+				cleanConnection(token);
 				return -1;
 			}
-			cleanConnection(fd);
+			cleanConnection(token);
 		}
 		return static_cast<int>(io_bytes);
 	}
@@ -378,39 +401,41 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 
 int ServerCore::processConnections()
 {
-	std::map<int, Connection *>::const_iterator it;
-	int fd;
+	std::map<EventToken, Connection *>::const_iterator it;
+	int		fd;
 	e_conn_state state_old;
 
 	it = conns_.begin();
 	for(; it != conns_.end(); ++it)
 	{
-		if (it->second->getProcessData())
+		EventToken token = it->first;
+		Connection *conn = it->second;
+		if (conn->getProcessData())
 		{
-			while (it->second->getState() != FINALIZAED)
+			while (conn->getState() != FINALIZAED)
 			{
-				state_old = it->second->getState();
-				it->second->advance();
+				state_old = conn->getState();
+				conn->advance();
 
 				if (state_old == READING_HEADERS
-					&& it->second->getState() == READING_HEADERS)
+					&& conn->getState() == READING_HEADERS)
 					break;
 				if (state_old == READING_BODY
-					&& it->second->getState() == READING_BODY)
+					&& conn->getState() == READING_BODY)
 					break;
 			}
 
-			if (it->second->getState() == FINALIZAED)
+			if (conn->getState() == FINALIZAED)
 			{
-				fd = it->second->getFd();
-				if (modifyEvent(fd, EPOLLOUT) < 0)
+				fd = conn->getFd();
+				if (modifyEvent(fd, token, EPOLLOUT) < 0)
 				{
-					cleanConnection(fd);
+					cleanConnection(token);
 					return -1;
 				}
 			}
 
-			it->second->setProcessData(false);
+			conn->setProcessData(false);
 		}
 		
 	}
@@ -436,27 +461,29 @@ int ServerCore::setup() {
 
 void ServerCore::timeConnections()
 {
-	std::map<int, Connection*>::const_iterator	it;
+	std::map<EventToken, Connection*>::const_iterator	it;
 	int		fd;
 	int		timeout;							
 
 	it = conns_.begin();
 	while (it != conns_.end())
 	{
-		if (it->second->getInactiveSeconds() >= TIMEOUT_CONNECTION
-			&& (it->second->getState() == READING_HEADERS
-				|| it->second->getState() == READING_BODY))
+		EventToken token = it->first;
+		Connection *conn = it->second;
+		if (conn->getInactiveSeconds() >= TIMEOUT_CONNECTION
+			&& (conn->getState() == READING_HEADERS
+				|| conn->getState() == READING_BODY))
 		{
 
-			fd = it->second->getFd();
-			timeout = it->second->getInactiveSeconds();
+			fd = conn->getFd();
+			timeout = conn->getInactiveSeconds();
 			LOG_INFO("connection timeout -> "
 				<< "fd: " << fd
 				<< ", inactive time: " << timeout << "s"
 			);
 
 			++it;
-			cleanConnection(fd);
+			cleanConnection(token);
 			
 		}
 		else
@@ -478,9 +505,9 @@ int ServerCore::run()
 	//fd_ Serverfd_ loop
 	while (!socks_.empty() && !stop_requested) 
 	{
-		event_count = epoll_wait(epoll_fd_, events,
-				EVENTS_MAX, TIMEOUT_EPOLL);
+		event_count = epoll_wait(epoll_fd_, events, EVENTS_MAX, TIMEOUT_EPOLL);
 
+		// ERROR
 		if (event_count < 0)
 		{
 			saved_error = errno;
@@ -499,17 +526,22 @@ int ServerCore::run()
 			return -1;
 		}
 		
-		// Handle events
+		// HANDLE EVENTS
 		for (int i = 0; i < event_count; ++i) 
 		{
-
-			int cur_fd = events[i].data.fd;
-			// If the fd is in connection map
-			if (conns_.count(cur_fd)) 
-				handleConnectionEvent(events[i]);
-			else 
-				handleSocketEvent(cur_fd);
-			
+			EventToken token = events[i].data.u64;
+			Endpoint endpoint = endpoints_[token];
+			switch (endpoint.type_) {
+				case EP_LISTENER:
+					handleSocketEvent(events[i]);
+					break;
+				case EP_CLIENT:
+					handleConnectionEvent(events[i]);
+					break;
+				 case EP_CGI:
+				 	//handleConnectionEvent(events[i]);
+					break;
+			}
 			if (stop_requested == 1)
 				break;
 			
