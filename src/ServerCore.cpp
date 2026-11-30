@@ -47,9 +47,9 @@ int ServerCore::createEvent(int fd, EventToken tok, uint32_t mask) {
 	);
 	struct epoll_event	event = {};
 	event.events = mask;
-	event.data.fd = fd;
+	// event.data.fd = fd;
 	event.data.u64 = tok;
-	return epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, event.data.fd, &event);
+	return epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, fd, &event);
 }
 
 int ServerCore::modifyEvent(int fd, EventToken tok, uint32_t mask) {
@@ -60,9 +60,9 @@ int ServerCore::modifyEvent(int fd, EventToken tok, uint32_t mask) {
 	);
 	struct epoll_event	event = {};
 	event.events = mask;
-	event.data.fd = fd;
+	// event.data.fd = fd;
 	event.data.u64 = tok;
-	return epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, event.data.fd, &event);
+	return epoll_ctl(epoll_fd_, EPOLL_CTL_MOD, fd, &event);
 }
 
 int ServerCore::deleteEvent(int fd) {
@@ -140,7 +140,7 @@ void ServerCore::cleanConnection(EventToken token)
 	}
 	Connection *conn = it->second;
 
-	if (deleteEvent(token) < 0)
+	if (deleteEvent(conn->getFd()) < 0)
 	{
 		saved_error = errno;
 		LOG_WARNING("ServerCore: epoll deletion failed, " << strerror(saved_error));
@@ -284,7 +284,6 @@ int ServerCore::handleSocketEvent(epoll_event &event)
 // Connections events handler
 int ServerCore::handleConnectionEvent(epoll_event &event)
 {
-	int fd = event.data.fd;
 	EventToken token = event.data.u64;
 
 	std::map<EventToken, Connection*>::iterator	it;
@@ -293,8 +292,7 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 	int									saved_error;
 
 	LOG_DEBUG("ServerCore: handling connection event -> "
-		<< "token: " << token
-		<< "fd: " << fd);
+		<< "token: " << token);
 
 	it = conns_.find(token);
 	if (it == conns_.end())
@@ -332,7 +330,7 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 			// para enviarla. El fin de lectura no prohíbe escribir.
 			if (conn->wantsWrite())
 			{
-				if (modifyEvent(fd, token, EPOLLOUT) < 0)
+				if (modifyEvent(conn->getFd(), token, EPOLLOUT) < 0)
 				{
 					saved_error = errno;
 					LOG_WARNING("ServerCore: epoll MOD failed, " << strerror(saved_error));
@@ -384,7 +382,7 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 		if (!conn->wantsWrite())
 		{
 			LOG_DEBUG("ServerCore: response sending finished");
-			if (modifyEvent(fd, token, EPOLLIN) < 0)
+			if (modifyEvent(conn->getFd(), token, EPOLLIN) < 0)
 			{
 				saved_error = errno;
 				LOG_WARNING("ServerCore: epoll MOD failed, " << strerror(saved_error));
@@ -402,7 +400,6 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 int ServerCore::processConnections()
 {
 	std::map<EventToken, Connection *>::const_iterator it;
-	int		fd;
 	e_conn_state state_old;
 
 	it = conns_.begin();
@@ -427,8 +424,7 @@ int ServerCore::processConnections()
 
 			if (conn->getState() == FINALIZAED)
 			{
-				fd = conn->getFd();
-				if (modifyEvent(fd, token, EPOLLOUT) < 0)
+				if (modifyEvent(conn->getFd(), token, EPOLLOUT) < 0)
 				{
 					cleanConnection(token);
 					return -1;
