@@ -25,15 +25,32 @@ struct Listener {
 		: sock_(s), cfg_(c) {};
 };
 
+enum e_endpoint {
+	EP_LISTENER,
+	EP_CLIENT,
+	EP_CGI,
+};
+
+typedef CgiManager::Channel CgiChannel;
+typedef CgiManager::EventToken EventToken;
+
+struct Endpoint {
+	e_endpoint		type_;
+	int				fd_;
+	size_t			conn_id_;
+	CgiChannel		channel_;
+};
+
 class ServerCore {
 private:
-	int								epoll_fd_;
-	std::vector<ServerConfig>		configs_;
-	std::map<int, Listener>			socks_;
-	std::map<int, Connection*>		conns_;
-	CgiManager						cgi_;
-	size_t							next_conn_id_;
-	CgiManager::EventToken			next_event_tok_;
+	int									epoll_fd_;
+	std::vector<ServerConfig>			configs_;
+	std::map<EventToken, Endpoint>		endpoints_;
+	std::map<EventToken, Listener>		socks_;
+	std::map<EventToken, Connection*>	conns_;
+	CgiManager							cgi_;
+	size_t								next_conn_id_;
+	CgiManager::EventToken				next_event_tok_;
 
 	ServerCore(const ServerCore &other);
 	ServerCore& operator=(const ServerCore &other);
@@ -43,13 +60,15 @@ private:
 	int		deleteEvent(int fd);
 
 	void	initSockets();
-	void	cleanSocket();
-	void	cleanConnection(int fd);
+	void	registerListener(ListeningSocket *ls, ServerConfig* cfg);
+
+	void	registerConnection(Connection *conn);
+	void	cleanConnection(EventToken tok);
 	void	closeSockets();
 	void	closeConnections();
 
 
-	int		handleSocketEvent(int fd);
+	int		handleSocketEvent(EventToken tok);
 	int 	handleConnectionEvent(struct epoll_event &eve);
 	void timeConnections();
 

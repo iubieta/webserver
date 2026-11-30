@@ -57,6 +57,20 @@ int ServerCore::deleteEvent(int fd) {
 	return epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, NULL);
 }
 
+void ServerCore::registerListener(ListeningSocket *ls, ServerConfig* cfg) {
+	Endpoint ep;
+	ep.type_ = EP_LISTENER;
+	ep.fd_ = ls->getFd();
+	//ep.conn_id_ = not relevant;
+	//ep.channel_ = not relevant;
+	
+	Listener listener(ls, cfg);
+	EventToken tok = ++next_event_tok_;
+	
+	endpoints_.insert(std::pair<EventToken, Endpoint>(tok, ep));
+	socks_.insert(std::pair<EventToken, Listener>(tok, listener));
+}
+
 // Socket init based on server config
 void ServerCore::initSockets() {
 	LOG_DEBUG("ServerCore: initializing server sockets");
@@ -92,9 +106,7 @@ void ServerCore::initSockets() {
 		}
 		
 		// Add the socket to listening socket map
-		socks_.insert(
-			std::pair<int, Listener>(ls->getFd(), Listener(ls, &(*it)))
-		);
+		registerListener(ls, &(*it));
 		LOG_DEBUG("ServerCore: socket initiated -> fd: " << ls->getFd());
 	}
 }
@@ -158,6 +170,18 @@ bool getPeerInfo(int conn_fd, CgiEnvironmentBuilder::ConnectionInfo &info) {
 	}
 	info.remoteAddress = ip;
 	return true;
+}
+
+void ServerCore::registerConnection(Connection* conn) {
+	Endpoint ep;
+	ep.type_ = EP_CLIENT;
+	ep.fd_ = conn->getFd();
+	ep.conn_id_ = conn->getId();
+	//ep.channel_ = not relevant;
+	
+	EventToken tok = ++next_event_tok_;
+	endpoints_.insert(std::pair<EventToken, Endpoint>(tok, ep));
+	conns_.insert(std::pair<EventToken, Connection*>(tok, conn));
 }
 
 int ServerCore::handleSocketEvent(int fd)
