@@ -306,6 +306,11 @@ void	Connection::advance()
 			LOG_DEBUG("Connection: switch to process ending");
 			break;
 		}
+        case WAITING_CGI:
+        {
+            // Wait for the CGI result without advancing the connection.
+            break;
+        }
 		case FINALIZAED: 
 		{
 			//LOG_DEBUG("Connection: PROCESS FINISHED");

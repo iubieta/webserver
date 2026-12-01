@@ -28,6 +28,7 @@ enum e_conn_state
 	PROCESSING,
 	READING_BODY,
 	RESPONDING,
+    WAITING_CGI,
 	FINALIZAED
 };
 

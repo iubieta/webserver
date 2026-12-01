@@ -420,7 +420,8 @@ int ServerCore::processConnections()
 		Connection *conn = it->second;
 		if (conn->getProcessData())
 		{
-			while (conn->getState() != FINALIZAED)
+			while (conn->getState() != FINALIZAED 
+                && conn->getState() != WAITING_CGI)
 			{
 				state_old = conn->getState();
 				conn->advance();
