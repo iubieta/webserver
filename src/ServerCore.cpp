@@ -70,7 +70,8 @@ int ServerCore::deleteEvent(int fd) {
 }
 
 void ServerCore::registerListener(EventToken tok, ListeningSocket *ls, ServerConfig* cfg) {
-	Endpoint ep;
+    // Se inicializa los atributos de endpoint, para que evitar comportamientos indefinidos.
+	Endpoint ep = {};
 	ep.type_ = EP_LISTENER;
 	ep.fd_ = ls->getFd();
 	//ep.conn_id_ = not relevant;
@@ -135,7 +136,7 @@ void ServerCore::cleanConnection(EventToken token)
 	it = conns_.find(token);
 	if (it == conns_.end())
 	{
-		LOG_WARNING("ServerCore: fd not found in connection map");
+		LOG_WARNING("ServerCore: token not found in connection map");
 		return;
 	}
 	Connection *conn = it->second;
@@ -190,7 +191,7 @@ bool getPeerInfo(int conn_fd, CgiEnvironmentBuilder::ConnectionInfo &info) {
 }
 
 void ServerCore::registerConnection(EventToken token, Connection* conn) {
-	Endpoint ep;
+	Endpoint ep = {};
 	ep.type_ = EP_CLIENT;
 	ep.fd_ = conn->getFd();
 	ep.conn_id_ = conn->getId();
@@ -202,7 +203,7 @@ void ServerCore::registerConnection(EventToken token, Connection* conn) {
 
 int ServerCore::handleSocketEvent(epoll_event &event)
 {
-	int	fd = event.data.fd;
+	//int	fd = event.data.fd;
 	EventToken token = event.data.u64;
 	
 	std::map<EventToken, Listener>::iterator		it;
@@ -213,7 +214,7 @@ int ServerCore::handleSocketEvent(epoll_event &event)
 	int										flags;
 	int										saved_error;
 
-	LOG_DEBUG("ServerCore: handling socket event -> "
+	/*LOG_DEBUG("ServerCore: handling socket event -> "
 		<< "token: " << event.data.u64
 		<< "port: " << socks_.at(fd).cfg_->getListen());
 	it = socks_.find(token);
@@ -221,7 +222,17 @@ int ServerCore::handleSocketEvent(epoll_event &event)
 	{
 		LOG_WARNING("ServerCore: fd not found in socket map");
 		return -1;
-	}
+	}*/
+
+    it = socks_.find(token);
+    if (it == socks_.end()) {
+		LOG_WARNING("ServerCore: fd not found in socket map");
+		return -1;
+    }
+
+	LOG_DEBUG("ServerCore: handling socket event -> "
+		<< "token: " << token
+		<< " port: " << it->second.cfg_->getListen());
 
 	ls = it->second.sock_;
 	conn_fd = ls->acceptClient();
@@ -297,7 +308,7 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 	it = conns_.find(token);
 	if (it == conns_.end())
 	{
-		LOG_WARNING("ServerCore: fd not found in connection map");
+		LOG_WARNING("ServerCore: token not found in connection map");
 		return -1;
 	}
 	conn = it->second;
@@ -526,8 +537,12 @@ int ServerCore::run()
 		for (int i = 0; i < event_count; ++i) 
 		{
 			EventToken token = events[i].data.u64;
-			Endpoint endpoint = endpoints_[token];
-			switch (endpoint.type_) {
+			//Endpoint endpoint = endpoints_[token];
+            std::map<EventToken, Endpoint>::const_iterator it;
+            it = endpoints_.find(token);
+            if (it == endpoints_.end())
+                continue;
+			switch (it->second.type_) {
 				case EP_LISTENER:
 					handleSocketEvent(events[i]);
 					break;
