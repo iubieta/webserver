@@ -68,13 +68,16 @@ int Processor::checkContentLength(const Request& req,
 }
 
 
-int methodSwitch(const std::string& method) {
+int methodSwitch(const std::string& method) 
+{
 	if (method == "GET")
 		return 1;
 	if (method == "POST")
 		return 2;
 	if (method == "DELETE")
 		return 3;
+	if (method == "HEAD")
+		return 4;
 	return 0;
 }
 
@@ -202,7 +205,9 @@ Decision Processor::procRequest(const Request& req) {
 		// 	res.setDiskPath(disk_path);
 		// }
 		LOG_DEBUG("Processor: path corresponds to a directory");
-		switch (methodSwitch(req.getMethod())) {
+		switch (methodSwitch(req.getMethod())) 
+		{
+			case 4:// HEAD
 			case 1: // GET
 			{
 				// Checks for "/" at the end; if not return a redir
@@ -266,6 +271,7 @@ Decision Processor::procRequest(const Request& req) {
 				LOG_DEBUG("Processor: DELETE method not valid on dirs -> "
 					<< res.getStatus());
 				return res;
+
 			default:
 				res.setError(METHOD_NOT_ALLOWED);
 				LOG_DEBUG("Processor: unknown method -> "
@@ -276,7 +282,9 @@ Decision Processor::procRequest(const Request& req) {
 	// When target is an accesible file
 	else if (S_ISREG(stat_buf.st_mode)) {
 		LOG_DEBUG("Processor: path corresponds to a regular file");
-		switch (methodSwitch(req.getMethod())) {
+		switch (methodSwitch(req.getMethod())) 
+		{
+			case 4: //HEAD
 			case 1: // GET
 				res.setHandler(READ_FILE);
 				return res;
@@ -286,6 +294,7 @@ Decision Processor::procRequest(const Request& req) {
 			case 3: // DELETE
 				res.setHandler(REMOVE_FILE);
 				return res;
+
 			default:
 				res.setError(METHOD_NOT_ALLOWED);
 				return res;

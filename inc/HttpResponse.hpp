@@ -21,10 +21,13 @@ class HttpResponse
 	bool								keep_alive_;
 
 	std::string							body_;
+	bool								isHead_;
 
 	std::string  getCurrentHttpDate() const;
 	std::string  sizetoString(size_t size);
 	bool	mayHasBody() const;
+	
+
 
 	public:
 
@@ -50,6 +53,9 @@ class HttpResponse
 	const std::string &getBody() const;
 	bool getAliveKeep() const;
 	const std::string *getHeader(const std::string &key) const;
+
+	void	setIsHead(bool isHead);
+	bool	getIsHead() const;
 
 	std::string build();
 

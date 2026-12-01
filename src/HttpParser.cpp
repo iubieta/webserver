@@ -332,7 +332,7 @@ e_parser_state HttpParser::stateHandler(Buffer &buffer, Request &request)
 			if (request_line_->requestLine(tokens) == -1)
 				return reportStatusCode(BAD_REQUEST, "Bad request", request);
 
-			// TODO: implement HEAD method
+
 			if(!request_line_->isImplementedMethod(request_line_->getMethod()))
 				return reportStatusCode(NOT_IMPLEMENTED,"Not implemented method",
 					request);

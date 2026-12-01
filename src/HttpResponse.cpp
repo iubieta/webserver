@@ -10,7 +10,8 @@ HttpResponse::HttpResponse():
 			reason_phrase_("ok"),
 			headers_(),
 			keep_alive_(false),
-			body_("")
+			body_(""),
+			isHead_(false)
 			{}
 
 HttpResponse::HttpResponse(const HttpResponse &other)
@@ -28,6 +29,7 @@ HttpResponse &HttpResponse::operator=(const HttpResponse &other)
 		headers_ = other.headers_;
 		keep_alive_ = other.keep_alive_;
 		body_ = other.body_;
+		isHead_ = other.isHead_;
 	}
 	return *this;
 }
@@ -167,6 +169,16 @@ bool HttpResponse::mayHasBody() const
 	return true;
 }
 
+void HttpResponse::setIsHead(bool isHead)
+{
+	isHead_ = isHead;
+}
+
+bool HttpResponse::getIsHead() const
+{
+	return isHead_;
+}
+
 std::string HttpResponse::build()
 {
 	std::stringstream response;
@@ -212,7 +224,7 @@ std::string HttpResponse::build()
 	response << "\r\n";
 
 	//Body
-	if (mayHasBody() && !body_.empty())
+	if (mayHasBody() && !body_.empty() && !getIsHead())
 		response << body_;
 
 	return response.str();

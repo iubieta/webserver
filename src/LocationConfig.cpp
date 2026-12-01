@@ -270,7 +270,8 @@ int LocationConfig::addIndex(const std::string &index)
 
 int LocationConfig::addMethod(const std::string &method)
 {
-	if (method != "GET" && method != "POST" && method != "DELETE")
+	if (method != "GET" && method != "POST" && method != "DELETE" &&
+		method != "HEAD")
     	return -1;
     
 	allow_methods_.push_back(method);

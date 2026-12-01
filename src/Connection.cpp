@@ -281,6 +281,7 @@ void	Connection::advance()
 				<< response_.getReasonPhrase() << " "
 				<< "---"
 			);
+			response_.setIsHead(request_.getMethod() == "HEAD");
 			write_buff_.append(response_.build());
 			// TODO: decide to remove finalized state
 			state_ = FINALIZAED;
