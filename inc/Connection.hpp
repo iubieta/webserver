@@ -61,6 +61,9 @@ private:
 	int					last_io_error_;
 	bool				process_data_;
 
+    CgiManager::StartResult startCgi();
+    bool handleCgiStartResult(CgiManager::StartResult result);
+
 	Connection(const Connection &other);
 	Connection& operator=(const Connection &other);
 

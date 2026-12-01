@@ -34,6 +34,32 @@ Connection::~Connection() {
 	}
 }
 
+// Private methods
+// Request CGI execution using the current connection data.
+CgiManager::StartResult Connection::startCgi()
+{
+    if (cgi_ == NULL)
+        return CgiManager::CGI_START_INVALID;
+    return cgi_->start(id_, request_, decision_, info_);
+}
+
+// Translate the CGI start result into a connection decision.
+bool Connection::handleCgiStartResult(CgiManager::StartResult result)
+{
+    if (result == CgiManager::CGI_START_STARTED)
+        return true;
+
+    LOG_WARNING("Connection: CGI start failed -> id: "
+        << id_ << " result: " << result);
+
+    if (result == CgiManager::CGI_START_MEMORY_ERROR
+        || result == CgiManager::CGI_START_SHUTTING_DOWN)
+        decision_.setError(SERVICE_UNAVAILABLE);
+    else
+        decision_.setError(INTERNAL_ERROR);
+    return false;
+}
+
 // Public methods -------------------------------------------------------------
 
 // Status control
@@ -292,6 +318,21 @@ void	Connection::advance()
 		}
 		case RESPONDING:
 		{
+            // Detect valid CGI requests before building the HTTP response.
+            if (decision_.getHandler() == CGI && decision_.getStatus() == OK)
+            {
+                LOG_DEBUG("Connection: CGI request detected -> id: " << id_);
+#ifdef CGI_INTEGRATION_ENABLED
+                CgiManager::StartResult result = startCgi();
+
+                if (handleCgiStartResult(result))
+                {
+                    state_ = WAITING_CGI;
+                    LOG_DEBUG("Connection: switched to WAITING_CGI state");
+                    break;
+                }
+#endif
+            }
 			response_ = builder_.execute(decision_);
 			LOG_DEBUG("Connection: response generated");
 			LOG_INFO("--- RESPONSE: "
