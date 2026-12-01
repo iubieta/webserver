@@ -26,7 +26,6 @@ HttpParser::~HttpParser()
 	{
 		delete request_line_;
 	}
-	// ft_log::global().debug("HTTP Parser destructor");	
 }
 
 void HttpParser::setState(e_parser_state state)
@@ -411,101 +410,3 @@ e_parser_state	HttpParser::bodyParser(Buffer &buffer, Request &request)
 	
 	return (this->state_);
 }
-// void print(const std::map<std::string, std::string> &Headers)
-// {
-// 	std::map<std::string, std::string>::const_iterator it;
-	
-// 	for(it = Headers.begin(); it != Headers.end(); ++it)
-// 	{
-// 		std::cout<< it ->first << ":" << it ->second << std::endl;
-// 	}
-// }
-
-// int main()
-// {
-// 	// {
-// 	// 	HttpParser	parser;
-// 	// 	Request		request;
-// 	// 	Buffer		buffer;
-
-// 	// 	buffer.append("GET / HTTP/1.1\r\n");
-// 	// 	parser.stateHandler(buffer, request);
-// 	// 	std::cout << "raw_target: " << request.getRequest() << std::endl;
-// 	// 	std::cout << "Method: " << request.getMethod() << std::endl;
-// 	// 	std::cout << "schema: " << request.getSchema() << std::endl;
-// 	// 	std::cout << "authority: "<< request.getAuthority() << std::endl;
-// 	// 	std::cout << "Path: " << request.getPath() << std::endl;
-// 	// 	std::cout << "query: " << request.getQuery() << std::endl;
-// 	// 	std::cout << "state: " << parser.getState() << std::endl;
-
-// 	// }
-
-// 	{
-// 		HttpParser	parser;
-// 		Request		request;
-// 		Buffer		buffer;
-
-// 		buffer.append("GET http://localhost:8080/index HTTP/1.1\r\n");
-// 		parser.stateHandler(buffer, request);
-// 		std::cout << "raw_target: " << request.getRequest() << std::endl;
-// 		std::cout << "Method: " << request.getMethod() << std::endl;
-// 		std::cout << "schema: " << request.getSchema() << std::endl;
-// 		std::cout << "authority: "<< request.getAuthority() << std::endl;
-// 		std::cout << "Path: " << request.getPath() << std::endl;
-// 		std::cout << "query: " << request.getQuery() << std::endl;
-// 		std::cout << "state: " << parser.getState() << std::endl;
-
-// 	}
-
-// 	{
-// 		HttpParser	parser;
-// 		Request		request;
-// 		Buffer		buffer;
-
-// 		buffer.append("GET http://localhost:8080/index?=id HTTP/1.1\r\n");
-// 		parser.stateHandler(buffer, request);
-// 		std::cout << "raw_target: " << request.getRequest() << std::endl;
-// 		std::cout << "Method: " << request.getMethod() << std::endl;
-// 		std::cout << "schema: " << request.getSchema() << std::endl;
-// 		std::cout << "authority: "<< request.getAuthority() << std::endl;
-// 		std::cout << "Path: " << request.getPath() << std::endl;
-// 		std::cout << "query: " << request.getQuery() << std::endl;
-// 		std::cout << "state: " << parser.getState() << std::endl;
-
-// 	}
-// 	{
-// 		HttpParser	parser;
-// 		Request		request;
-// 		Buffer		buffer;
-
-// 		buffer.append("GET http://localhost:8080?=id HTTP/1.1\r\n");
-// 		parser.stateHandler(buffer, request);
-// 		std::cout << "raw_target: " << request.getRequest() << std::endl;
-// 		std::cout << "Method: " << request.getMethod() << std::endl;
-// 		std::cout << "schema: " << request.getSchema() << std::endl;
-// 		std::cout << "authority: "<< request.getAuthority() << std::endl;
-// 		std::cout << "Path: " << request.getPath() << std::endl;
-// 		std::cout << "query: " << request.getQuery() << std::endl;
-// 		std::cout << "state: " << parser.getState() << std::endl;
-
-// 	}
-
-// 	{
-// 		HttpParser	parser;
-// 		Request		request;
-// 		Buffer		buffer;
-
-// 		buffer.append("GET http://localhost:8080 HTTP/1.1\r\n");
-// 		parser.stateHandler(buffer, request);
-// 		std::cout << "raw_target: " << request.getRequest() << std::endl;
-// 		std::cout << "Method: " << request.getMethod() << std::endl;
-// 		std::cout << "schema: " << request.getSchema() << std::endl;
-// 		std::cout << "authority: "<< request.getAuthority() << std::endl;
-// 		std::cout << "Path: " << request.getPath() << std::endl;
-// 		std::cout << "query: " << request.getQuery() << std::endl;
-// 		std::cout << "state: " << parser.getState() << std::endl;
-
-// 	}
-
-// 	return (0);
-// }

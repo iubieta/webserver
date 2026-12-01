@@ -237,21 +237,15 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 	{
 		LOG_DEBUG("ServerCore: event type -> EPOLLIN");
 		io_bytes = conn->readFromFd();
-		// LOG_DEBUG("ServerCore: read bytes -> " << io_bytes);
 
 		if (io_bytes < 0)
 		{
-			//LOG_WARNING("ServerCore: recv failed, ");
 			cleanConnection(fd);
 			return -1;
 		}
 
 		if (io_bytes == 0)
 		{
-			//LOG_DEBUG("ServerCore: client disconnected");
-
-			// Si ya hay una respuesta pendiente, conservamos el socket
-			// para enviarla. El fin de lectura no prohíbe escribir.
 			if (conn->wantsWrite())
 			{
 				if (modifyEvent(fd, EPOLLOUT) < 0)
@@ -264,8 +258,6 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 				return 0;
 			}
 
-			// Política actual: sin respuesta pendiente, cerramos.
-			// No completamos una petición truncada usando EOF.
 			cleanConnection(fd);
 			return 0;
 		}
@@ -284,21 +276,15 @@ int ServerCore::handleConnectionEvent(struct epoll_event &event)
 	{
 		LOG_DEBUG("ServerCore: event type -> EPOLLOUT");
 		io_bytes = conn->writeToFd();
-		// LOG_DEBUG("ServerCore: sent bytes -> " << io_bytes);
 
 		if (io_bytes < 0)
 		{
-			// LOG_WARNING("ServerCore: send failed, ");
 			cleanConnection(fd);
 			return -1;
 		}
 
 		if (io_bytes == 0 && conn->wantsWrite())
 		{
-			// No es una respuesta completada ni una confirmación de
-			// desconexión. Cerramos por política para evitar repetir
-			// indefinidamente una escritura sin progreso.
-			// LOG_WARNING("ServerCore: send made no progress");
 			cleanConnection(fd);
 			return -1;
 		}
@@ -429,8 +415,6 @@ int ServerCore::run()
 		if (event_count < 0)
 		{
 			saved_error = errno;
-
-			// Una señal puede interrumpir epoll_wait() sin que epoll esté roto.
 			if (saved_error == EINTR)
 			{
 				if (stop_requested)

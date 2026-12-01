@@ -16,7 +16,6 @@
 #include "ServerConfig.hpp"
 #include "HttpParser.hpp"
 #include "Decision.hpp"
-//#include "../inc/Request.hpp"
 
 #define BUFFLEN 32768 // 32 KB
 
@@ -57,14 +56,14 @@ private:
 	Connection& operator=(const Connection &other);
 
 public:
-	// TODO: add ServerConfig to the constructor
+
 	Connection(int fd, const ServerConfig* config);
 	~Connection();
 
 	// Status control
 	int			getFd() const;
-	bool		isClosed() const;	// Client closed the connection
-	bool		wantsWrite() const;	// There is data on the write buffer
+	bool		isClosed() const;
+	bool		wantsWrite() const;
 	time_t		getLastActivity() const;
 	void		disconnect();
 	double		getInactiveSeconds() const;
@@ -84,13 +83,13 @@ public:
 	ssize_t		writeToFd();
 	
 	// Read buffer
-	const char	*readData(); // Used in response builder
+	const char	*readData();
 	size_t		readSize();
-	void		consume(size_t n); // Discard n bytes from read buffer
+	void		consume(size_t n);
 	
 	// Write buffer
-	void		appendToWrite(const std::string &data); // Used in response builder
-	void		appendToWrite(const char *data, size_t n); // Used in response builder
+	void		appendToWrite(const std::string &data);
+	void		appendToWrite(const char *data, size_t n);
 };
 
 #endif

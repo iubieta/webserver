@@ -53,10 +53,8 @@ typedef struct s_status_message
 	const char *message_;
 }	t_status_message;
 
-// TODO: status message table
-const std::string getStatusMessage(e_status_code code);
 
-// TODO: implement httpError
+const std::string getStatusMessage(e_status_code code);
 bool isHttpError(e_status_code code);
 
 #endif // !HTTP_STATUS_CODES_H

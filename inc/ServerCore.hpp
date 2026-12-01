@@ -24,8 +24,10 @@ struct Listener {
 		: sock_(s), cfg_(c) {};
 };
 
-class ServerCore {
-private:
+class ServerCore 
+{
+	private:
+	
 	int								epoll_fd_;
 	std::vector<ServerConfig>		configs_;
 	std::map<int, Listener>			socks_;
@@ -50,16 +52,13 @@ private:
 	int		handleSocketEvent(int fd);
 	int 	handleConnectionEvent(struct epoll_event &eve);
 	void timeConnections();
-
 	int processConnections();
- 
-
-	void	advanceConnections();
-
+ 	void	advanceConnections();
 	int		logEpollError() const;
 
 
-public:
+	public:
+	
 	ServerCore(std::vector<ServerConfig> configs);
 	~ServerCore();
 

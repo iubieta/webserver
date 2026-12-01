@@ -16,10 +16,8 @@ class HttpResponse
 	std::string							version_;
 	e_status_code						status_code_;
 	std::string							reason_phrase_;
-
 	std::map<std::string, std::string>	headers_;
 	bool								keep_alive_;
-
 	std::string							body_;
 	bool								isHead_;
 

@@ -158,8 +158,6 @@ ssize_t Connection::writeToFd()
 	if (write_len > BUFFLEN)
 		write_len = BUFFLEN;
 
-	// En Linux, MSG_NOSIGNAL evita que una escritura en un socket roto
-	// termine el proceso por SIGPIPE. send() seguirá devolviendo el error.
 	sent_bytes = send(fd_, data, write_len, MSG_NOSIGNAL);
 	LOG_DEBUG("Connection: " << sent_bytes << " bytes sent");
 
@@ -283,14 +281,12 @@ void	Connection::advance()
 			);
 			response_.setIsHead(request_.getMethod() == "HEAD");
 			write_buff_.append(response_.build());
-			// TODO: decide to remove finalized state
 			state_ = FINALIZAED;
 			LOG_DEBUG("Connection: switch to process ending");
 			break;
 		}
 		case FINALIZAED: 
 		{
-			//LOG_DEBUG("Connection: PROCESS FINISHED");
 			break;
 		}
 		

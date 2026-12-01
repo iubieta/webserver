@@ -43,9 +43,3 @@ const std::string getStatusMessage(e_status_code code)
 	return "UNKNOWN ERROR";
 }
 
-// int main() {
-// 	std::cout << getStatusMessage(NOT_FOUND) << std::endl;
-// 	std::cout << getStatusMessage(VERSION_NOT_SUPPORTED) << std::endl;
-// 	std::cout << getStatusMessage(OK) << std::endl;
-// }
-

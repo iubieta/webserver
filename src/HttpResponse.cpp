@@ -78,7 +78,6 @@ int HttpResponse::addHeader(const std::string &key, const std::string &value)
 	Headers::normalize(key_temp);
 	if(headers_.count(key_temp) > 0)
 	{
-		// ft_log::global().debug("header: duplicate field");
 		return -1;
 	}
 	headers_.insert(std::make_pair(key_temp, value));
@@ -194,7 +193,6 @@ std::string HttpResponse::build()
 	if(!getHeader("server"))
 		response <<"server: " << DEF_SERVER_NAME << "\r\n"; 
 	
-	// Prohibido en 1xx y 204, incluso con valor cero.
 	if (mayHasBody())
 	{
 		if(!getHeader("content-length"))
@@ -205,10 +203,6 @@ std::string HttpResponse::build()
 		}
 	}
 	
-
-	//Allow	Obligatorio en una respuesta 405. "Method Not Allowed"
-	//Tipo MIME (std::string contentType): Identificador del contenido (ej. "text/html", "image/png", "application/json").
-
 	if(!getHeader("Connection"))
 		 response << "Connection: " << (keep_alive_? "Keep-Alive" : "close") << "\r\n";
 
@@ -229,45 +223,3 @@ std::string HttpResponse::build()
 
 	return response.str();
 }
-
-
-// #include <iostream>
-
-// int main()
-// {
-// 	HttpResponse	ok_response;
-// 	HttpResponse	error_response;
-// 	HttpResponse	empty_response;
-
-// 	// Respuesta con body y longitud manual incorrecta.
-// 	// build() debe sustituir 100 por 4.
-// 	ok_response.setStatusCode(CONTINUE);
-// 	ok_response.setBody("Hola");
-// 	ok_response.addHeader("Content-Type", "text/plain");
-// 	ok_response.addHeader("Content-Length", "100");
-// 	ok_response.setAliveKeep(false);
-
-// 	std::cout << "===== 200 CON BODY =====" << std::endl;
-// 	std::cout << ok_response.build();
-// 	std::cout << "\n\n";
-
-// 	// Respuesta de error con contenido HTML.
-// 	error_response.setStatusCode(NOT_FOUND);
-// 	error_response.setBody("<h1>404 Not Found</h1>");
-// 	error_response.addHeader("Content-Type", "text/html");
-// 	error_response.setAliveKeep(false);
-
-// 	std::cout << "===== 404 CON BODY =====" << std::endl;
-// 	std::cout << error_response.build();
-// 	std::cout << "\n\n";
-
-// 	// Respuesta correcta sin contenido.
-// 	empty_response.setStatusCode(OK);
-// 	empty_response.setAliveKeep(false);
-
-// 	std::cout << "===== 200 SIN BODY =====" << std::endl;
-// 	std::cout << empty_response.build();
-// 	std::cout << "\n";
-
-// 	return (0);
-// }

@@ -26,7 +26,6 @@ Processor::~Processor() {}
 std::string Processor::resolvePath(const Request& req) const
 {
 	std::string new_path;
-	//std::string new_path = PathUtils::decodePath(req.getPath());
 	new_path = PathUtils::normalizePath(req.getPath());
 	return new_path;
 }
@@ -163,7 +162,7 @@ Decision Processor::procRequest(const Request& req) {
 	res.setDiskPath(disk_path);
 	LOG_DEBUG("Processor: disk path: " << disk_path);
 
-	// TODO: refactor with file utils 
+
 	// Target file handling
 	struct stat stat_buf;
 	// When target fails
@@ -199,11 +198,6 @@ Decision Processor::procRequest(const Request& req) {
 	// When target is a dir: checks for index or autoindex
 	else if (S_ISDIR(stat_buf.st_mode))
 	{
-		// if (disk_path[disk_path.size() - 1] != '/')
-		// {
-		// 	disk_path += "/";
-		// 	res.setDiskPath(disk_path);
-		// }
 		LOG_DEBUG("Processor: path corresponds to a directory");
 		switch (methodSwitch(req.getMethod())) 
 		{
@@ -298,7 +292,6 @@ Decision Processor::procRequest(const Request& req) {
 			default:
 				res.setError(METHOD_NOT_ALLOWED);
 				return res;
-			// TODO: implement HEAD method
 		}
 	}
 	// Target is neither a directory nor a regular file (fifo, socket...)

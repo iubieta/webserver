@@ -7,7 +7,6 @@ Headers::Headers():headers_(), bytes_header(0) {}
 
 Headers::~Headers()
 {
-	// ft_log::global().debug("Header destructor");
 }
 
 void Headers::normalize(std::string &key)
@@ -25,9 +24,6 @@ int Headers::addHeader(const std::string &key,const std::string &value)
 
 	if (headers_.count(temp_key) != 0)
 	{
-		// ft_log::global().debug("Headers: repeated field",
-		// 	__FILE__, __LINE__);
-
 		return (-1);
 	}
 	headers_.insert(std::make_pair(temp_key, value));
@@ -74,8 +70,6 @@ bool Headers::isInvalidKey(const std::string &key)
 	{
 		if (isInvalidKeyCharacter(key[i]))
 		{
-			// ft_log::global().debug(
-			// 	"Headers: invalid field name",__FILE__, __LINE__);
 			return (true);
 		}
 		i++;
@@ -92,8 +86,6 @@ bool Headers::isInvalidValue(const std::string &value)
 	{
 		if (isInvalidValueCharacter(value[i]))
 		{
-			// ft_log::global().debug(
-			// 	"Headers: invalid field value", __FILE__, __LINE__);
 			return (true);
 		}
 		i++;
@@ -138,8 +130,6 @@ int Headers::tokenHeader(const std::string &line)
 
 	if (line.empty())
 	{
-		// ft_log::global().debug(
-		// 	"Headers: empty string", __FILE__, __LINE__);
 		return -1;
 	}
 		
@@ -147,8 +137,6 @@ int Headers::tokenHeader(const std::string &line)
 	if (pos < 2 || line[pos - 2] != '\r'
 					|| line[pos - 1] != '\n')
 	{
-		// ft_log::global().debug(
-		// 	"Headers: Incorrect line ending", __FILE__, __LINE__);
 		return -1;
 	}
 
@@ -156,8 +144,6 @@ int Headers::tokenHeader(const std::string &line)
 	pos = line.find(':');
 	if (pos == std::string::npos)
 	{
-		// ft_log::global().debug(
-		// 	"Headers: separator character not found", __FILE__, __LINE__);
 		return -1;
 	}
 	
@@ -185,22 +171,7 @@ int Headers::tokenHeader(const std::string &line)
 	if (addHeader(key, value) == -1)
 		return (-1);
 
-	//std::cout << *getHeader(key) << std::endl;
 	return 0;
 	
 }
 
-// int main()
-// {
-// 	Headers h;
-// 	h.tokenHeader("host:  localhost:8080   \r\n");
-// 	h.tokenHeader("content-type:text/plain\r\n");
-// 	h.tokenHeader("   host:localhost8080\r\n");
-// 	h.tokenHeader("host:	localhost:8080\r\n"); // tab
-// 	h.tokenHeader("   host: localhost8080\r\n");
-// 	h.tokenHeader("   host :localhost8080\r\n");
-// 	h.tokenHeader("content-type	:text/plain\r\n"); //tab
-// 	h.tokenHeader("content-type:text/plain\r\n     ");
-
-// 	return 0;
-// }

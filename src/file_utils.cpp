@@ -51,7 +51,7 @@ e_file_result loadFile(const std::string& path, std::string& out) {
 
 		// Read error
 		if (n < 0) {
-			// TODO: report error
+		
 			out.clear();
 			close(fd);
 			return FILE_ERROR;

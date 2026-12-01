@@ -24,7 +24,6 @@ static const t_mime_type mime_types[] =
 	{ "svg", 	"image/svgz" },
 	{ "webp",	"image/webp" },
 
-	// TODO: Apps / exes (CGI)
 };
 
 const std::string getFileExtension(const std::string &filename)
@@ -53,12 +52,3 @@ const std::string getExtension(const std::string &type)
 	return DEFAULT_MIME_EXT;
 }
 
-// int main() {
-// 	std::cout << getMimeType("xml") << std::endl;
-// 	std::cout << getMimeType("unknown") << std::endl;
-// 	
-// 	std::cout << getExtension("text/html") << std::endl;
-// 	std::cout << getExtension("unknown") << std::endl;
-// 
-// 	std::cout << getFileExtension("404.html");
-// }

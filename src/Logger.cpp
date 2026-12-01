@@ -142,11 +142,3 @@ void	Logger::critical(const std::string &message,
 	log(CRITICAL, message, file, line);
 }
 
-// int main() {
-// 	Logger log("webserv.log");
-// 	
-// 	log.debug("Hola, esto solo deberia aparecer en el archivo");
-// 	log.info("Hola, esto deberia imprimirse por pantalla");
-// 	
-// 	Logger log2("/log/inexistente.txt");
-// }

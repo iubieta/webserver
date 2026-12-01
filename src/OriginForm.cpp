@@ -59,23 +59,17 @@ int OriginForm::requestLine(const std::vector<std::string> &token)
 
 	if (!isValidMethod(getMethod()))
 	{
-		// ft_log::global().debug(
-		// 	"request: invalid method", __FILE__, __LINE__);
 		return (-1);
 	}
 
 	if(!isVaildVersion(getVersion()))
 	{
-		// ft_log::global().debug(
-		// 	"request: invalid version", __FILE__, __LINE__);
 		return (-1);
 	}
 	
 	
 	if (token[1].empty() || token[1][0] != '/')
 	{
-		// ft_log::global().debug(
-		// 	"request: invalid target", __FILE__, __LINE__);
 		return (-1);
 	}
 
@@ -85,21 +79,3 @@ int OriginForm::requestLine(const std::vector<std::string> &token)
 }
 
 OriginForm::~OriginForm(){}
-
-// int main()
-// {
-// 	RequestLine *r = new OriginForm();
-
-// 	r ->requestLine (" GET   /    HTTP/1.1    \r\n");
-// 	std::cout<< "========================="<<std::endl;
-// 	r -> requestLine("GET /index?=Yuliano HTTP/1.1\r\n");
-// 	std::cout<< "========================="<<std::endl;
-// 	r -> requestLine("GET  / HTTP/1.1\r\n     ");
-// 	std::cout<< "========================="<<std::endl;
-// 	r -> requestLine("GET /		HTTP/1.1     \r\n"); // you have tab
-// 	std::cout<< "========================="<<std::endl;
-// 	r -> requestLine("   GET   /   HTTP/1.1\r\n");
-
-// 	delete r;
-// 	return 0;
-// }
