@@ -67,6 +67,8 @@ private:
     bool    retireCgiEvents();
     bool    maintainCgi();
     bool    collectCgiResults();
+    bool    drainCgi();
+    bool    shutdownServer();
     Connection* findConnectionById(unsigned long connectionId) const;
 	void	cleanConnection(EventToken tok);
 	void	closeSockets();

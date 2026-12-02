@@ -229,6 +229,11 @@ CgiProcess::LaunchResult CgiProcess::launch(const std::string& executable,
         // Change only the child directory, after descriptor setup.
         if (!workingDirectory.empty() && chdir(workingDirectory.c_str()) == -1)
             std::exit(EXIT_FAILURE);
+        // Restore the default SIGPIPE behavior for the CGI program.
+        if (signal(SIGPIPE, SIG_DFL) == SIG_ERR)
+            std::exit(EXIT_FAILURE);
+        // Prevent the CGI from inheriting the server log file.
+        ft_log::global().closeFile();
         execve(executable.c_str(), argv, envp);
         // No unpolled write: the parent observes EOF and the exit status.
         std::exit(EXIT_FAILURE);

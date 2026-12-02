@@ -64,6 +64,13 @@ bool	ListeningSocket::setup() {
 		return false;
 	}
 	LOG_DEBUG("ListeningSocket: socket created -> fd: " << sock_fd);
+    // Prevent CGI programs from inheriting listening sockets.
+    if (fcntl(sock_fd, F_SETFD, FD_CLOEXEC) < 0)
+    {
+        LOG_WARNING("ListeningSocket: FD_CLOEXEC failed");
+        close(sock_fd);
+        return false;
+    }
 	
 	int yes = 1;
 	if (setsockopt(sock_fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)) < 0) {

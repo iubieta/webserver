@@ -38,6 +38,12 @@ Logger::Logger(const std::string &filepath) :
 
 Logger::~Logger() {}
 
+// Close the log file associated with this process.
+void Logger::closeFile() {
+    if (log_file_.is_open())
+        log_file_.close();
+}
+
 // Private methods ------------------------------------------------------------
 
 std::string	Logger::levelToStr(Level level) const {

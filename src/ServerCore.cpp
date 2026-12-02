@@ -30,12 +30,27 @@ ServerCore::ServerCore(std::vector<ServerConfig> configs) :
 	if (epoll_fd_ < 0) {
 		throw std::runtime_error("epoll creation failed");
 	}
+    // Prevent CGI programs from inheriting the epoll descriptor.
+    if (fcntl(epoll_fd_, F_SETFD, FD_CLOEXEC) < 0)
+    {
+        close(epoll_fd_);
+        epoll_fd_ = -1;
+        throw std::runtime_error("epoll FD_CLOEXEC failed");
+    }
 }
 
 ServerCore::~ServerCore() {
-	closeConnections();
-	closeSockets();
-	close(epoll_fd_);
+	//closeConnections();
+	//closeSockets();
+	//close(epoll_fd_);
+    if (!shutdownServer())
+        LOG_CRITICAL("ServerCore: failed to complete shutdown");
+
+    if (epoll_fd_ >= 0)
+    {
+        close(epoll_fd_);
+        epoll_fd_ = -1;
+    }
 }
 
 // Private Methods ------------------------------------------------------------
@@ -107,6 +122,14 @@ void ServerCore::initSockets() {
 		// event.events = EPOLLIN;
 		// event.data.fd = ls->getFd();
 		// if (epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, event.data.fd, &event) < 0) {
+
+        // Prevent event token reuse after counter overflow.
+        if (next_event_tok_ == std::numeric_limits<EventToken>::max())
+        {
+            LOG_CRITICAL("ServerCore: event token space exhausted");
+            delete ls;
+            break;
+        }
 		
 		// If epoll adding fails delete the socket
 		EventToken token = ++next_event_tok_;
@@ -142,6 +165,15 @@ void ServerCore::cleanConnection(EventToken token)
 		return;
 	}
 	Connection *conn = it->second;
+    // Detach any CGI execution owned by this connection.
+    if (cgi_.contains(conn->getId()))
+    {
+        if (!cgi_.detach(conn->getId()))
+        {
+            LOG_WARNING("ServerCore: CGI detach failed ->"
+                << " connection id: " << conn->getId());
+        }
+    }
 
 	if (deleteEvent(conn->getFd()) < 0)
 	{
@@ -441,6 +473,88 @@ bool ServerCore::maintainCgi()
     return true;
 }
 
+// Drain all CGI processes during controlled server shutdown.
+bool ServerCore::drainCgi()
+{
+    struct epoll_event events[EVENTS_MAX];
+    CgiManager::SupervisionResult result;
+    int eventCount;
+
+    while (!cgi_.shutdownComplete())
+    {
+        // Supervise terminating CGI processes.
+        result = cgi_.shutdownStep();
+
+        // Remove completed CGI channels before closing their descriptors.
+        if (!retireCgiEvents())
+            return false;
+
+        if (result == CgiManager::CGI_SUPERVISION_ERROR)
+        {
+            LOG_WARNING("ServerCore: CGI shutdown supervision failed");
+            return false;
+        }
+
+        // Update cleanup after retiring CGI channels.
+        result = cgi_.shutdownStep();
+
+        if (result == CgiManager::CGI_SUPERVISION_ERROR)
+        {
+            LOG_WARNING("ServerCore: CGI shutdown cleanup failed");
+            return false;
+        }
+
+        if (cgi_.shutdownComplete())
+            break;
+
+        // Wait before checking child termination again.
+        eventCount = epoll_wait(epoll_fd_, events, EVENTS_MAX, TIMEOUT_EPOLL);
+
+        if (eventCount < 0)
+        {
+            const int error = errno;
+
+            if (error == EINTR)
+                continue;
+
+            LOG_WARNING("ServerCore: CGI shutdown epoll_wait failed ->"
+                << " errno: " << error
+                << " reason: " << strerror(error));
+
+            return false;
+        }
+    }
+
+    LOG_DEBUG("ServerCore: CGI shutdown completed");
+
+    return true;
+}
+
+// Stop accepting clients and release active CGI executions.
+bool ServerCore::shutdownServer()
+{
+    // Skip shutdown if all managed resources are already released.
+    if (conns_.empty() && socks_.empty() && endpoints_.empty() && cgi_.shutdownComplete())
+        return true;
+
+    LOG_DEBUG("ServerCore: starting controlled shutdown");
+
+    cgi_.beginShutdown();
+
+    closeConnections();
+    closeSockets();
+
+    if (!drainCgi())
+    {
+        LOG_CRITICAL("ServerCore: CGI shutdown incomplete");
+        return false;
+    }
+
+    LOG_DEBUG("ServerCore: controlled shutdown completed");
+
+    return true;
+}
+
 // Collect completed CGI results from the CGI manager.
 bool ServerCore::collectCgiResults()
 {
@@ -546,6 +660,13 @@ int ServerCore::handleSocketEvent(epoll_event &event)
 		return -1;
 	}
 	LOG_DEBUG("ServerCore: client accepted -> connection fd: " << conn_fd);
+    // Prevent CGI programs from inheriting client sockets.
+    if (fcntl(conn_fd, F_SETFD, FD_CLOEXEC) < 0)
+    {
+        LOG_WARNING("ServerCore: client FD_CLOEXEC failed");
+        close(conn_fd);
+        return -1;
+    }
 
 	// Reads actual fd flags
 	flags = fcntl(conn_fd, F_GETFL, 0);
@@ -571,7 +692,14 @@ int ServerCore::handleSocketEvent(epoll_event &event)
 		close(conn_fd);
 		return -1;
 	}
-
+    // Prevent reuse of event tokens and connection identifiers.
+    if (next_event_tok_ == std::numeric_limits<EventToken>::max() ||
+        next_conn_id_ == std::numeric_limits<size_t>::max())
+    {
+        LOG_CRITICAL("ServerCore: identifier space exhausted");
+        close(conn_fd);
+        return -1;
+    }
 	EventToken conn_token = ++next_event_tok_;
 	if (createEvent(conn_fd, conn_token, EPOLLIN) < 0)
 	{
@@ -854,7 +982,8 @@ int ServerCore::run()
                 if (!maintainCgi())
                     return -1;
 
-                processConnections();
+                if (processConnections() < 0)
+                    return -1;
 
                 if (!registerCgiInterests())
                     return -1;
@@ -901,7 +1030,8 @@ int ServerCore::run()
             return -1;
         #endif
 
-		processConnections();
+		if (processConnections() < 0)
+            return -1;
 
         #ifdef CGI_INTEGRATION_ENABLED
         // Register CGI channels created while processing connections.
@@ -913,5 +1043,9 @@ int ServerCore::run()
 	}
 	if (!stop_requested)
 		LOG_CRITICAL("No listening ports left open. Closing server...");
-	return 0;
+
+    if (!shutdownServer())
+        return -1;
+
+    return 0;
 }

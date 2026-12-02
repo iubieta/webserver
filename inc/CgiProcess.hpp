@@ -2,6 +2,7 @@
 #define CGI_PROCESS_HPP
 
 #include "CgiDebug.hpp"
+#include "log_global.hpp"
 #include <unistd.h>
 #include <fcntl.h>
 #include <cerrno>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <cstddef>
 #include <string>
+#include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 
