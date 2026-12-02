@@ -2,7 +2,6 @@
 // ----------------------------------------------------------------------------
 
 #include "../inc/mime_types.hpp"
-#include <iostream>
 #include <string>
 
 static const t_mime_type mime_types[] = 

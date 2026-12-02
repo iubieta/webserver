@@ -1,4 +1,8 @@
 #include "../inc/CgiEnvironmentBuilder.hpp"
+#include "../inc/ServerConfig.hpp"
+#include "../inc/CgiRequestTarget.hpp"
+
+#include <sstream>
 
 CgiEnvironmentBuilder::CgiEnvironmentBuilder() : variables_(), bytes_(0) {}
 CgiEnvironmentBuilder::~CgiEnvironmentBuilder() {}

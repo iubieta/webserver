@@ -1,8 +1,6 @@
 #include "../inc/RequestLine.hpp"
 #include "../inc/log_global.hpp"
-#include "../inc/Logger.hpp"
 #include "../inc/Headers.hpp"
-#include <iostream>
 #include <vector>
 
 RequestLine::RequestLine():

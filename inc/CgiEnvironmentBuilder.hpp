@@ -3,14 +3,9 @@
 
 #include <string>
 #include <vector>
-#include <sstream>
-#include <map>
-#include <new>
 
 #include "Request.hpp"
 #include "Decision.hpp"
-#include "ServerConfig.hpp"
-#include "CgiRequestTarget.hpp"
 
 class Request;
 class Decision;

@@ -3,7 +3,6 @@
 // ----------------------------------------------------------------------------
 
 #include "../inc/Logger.hpp"
-#include <sstream>
 
 namespace ft_log {
 	Logger& global() {

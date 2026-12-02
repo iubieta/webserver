@@ -1,4 +1,5 @@
 #include "../inc/CgiLaunchData.hpp"
+#include "../inc/CgiRequestTarget.hpp"
 
 CgiLaunchData::CgiLaunchData()
     : environmentBuilder_(), execArguments_(),
