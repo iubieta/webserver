@@ -39,6 +39,8 @@ public:
 	Logger(const std::string &filepath);
 	~Logger();
 
+    void                    closeFile();
+
 	void					setFileLevel(Level level);
 	void					setConsole(bool enabled);
 	void					setConsoleLevel(Level level);

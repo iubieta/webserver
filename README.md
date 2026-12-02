@@ -20,7 +20,6 @@ static files and CGI scripts.
 ├── inc/      # headers (.hpp)
 ├── res/      # static resources served as error pages / assets
 ├── src/      # sources (.cpp)
-├── tests/    # test suite and fixtures
 ├── www/      # default web root (static content + cgi-bin)
 ├── Makefile
 └── README.md

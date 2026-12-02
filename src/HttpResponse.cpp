@@ -223,3 +223,95 @@ std::string HttpResponse::build()
 
 	return response.str();
 }
+
+// Serialize a validated CGI response into an HTTP response.
+std::string HttpResponse::buildCgi(const CgiResponse& cgi, bool head) const
+{
+    std::ostringstream response;
+    CgiResponse::Headers::const_iterator it;
+    bool hasDate = false;
+    bool hasServer = false;
+
+    // Build the HTTP status line.
+    response << HTTP_V1_1 << " "
+        << cgi.status << " "
+        << cgi.reason << "\r\n";
+
+    // Preserve the CGI response headers.
+    for (it = cgi.headers.begin(); it != cgi.headers.end(); ++it)
+    {
+        if (it->first == "date")
+            hasDate = true;
+        if (it->first == "server")
+            hasServer = true;
+
+        // HTTP framing is controlled by the server.
+        if (it->first == "content-length" || it->first == "connection" ||
+            it->first == "transfer-encoding")
+            continue;
+
+        response << it->first << ": " << it->second << "\r\n";
+    }
+
+    // Add default server headers when absent.
+    if (!hasDate)
+        response << "date: " << getCurrentHttpDate() << "\r\n";
+
+    if (!hasServer)
+        response << "server: " << DEF_SERVER_NAME << "\r\n";
+
+    // Add the response length when permitted.
+    if (cgi.status != 204 && cgi.status != 304)
+        response << "content-length: " << cgi.body.size() << "\r\n";
+
+    response << "Connection: close\r\n";
+    response << "\r\n";
+
+    // Suppress the body when required by HTTP.
+    if (!head && cgi.status != 204 && cgi.status != 205 && cgi.status != 304)
+        response << cgi.body;
+
+    return response.str();
+}
+
+
+// #include <iostream>
+
+// int main()
+// {
+// 	HttpResponse	ok_response;
+// 	HttpResponse	error_response;
+// 	HttpResponse	empty_response;
+
+// 	// Respuesta con body y longitud manual incorrecta.
+// 	// build() debe sustituir 100 por 4.
+// 	ok_response.setStatusCode(CONTINUE);
+// 	ok_response.setBody("Hola");
+// 	ok_response.addHeader("Content-Type", "text/plain");
+// 	ok_response.addHeader("Content-Length", "100");
+// 	ok_response.setAliveKeep(false);
+
+// 	std::cout << "===== 200 CON BODY =====" << std::endl;
+// 	std::cout << ok_response.build();
+// 	std::cout << "\n\n";
+
+// 	// Respuesta de error con contenido HTML.
+// 	error_response.setStatusCode(NOT_FOUND);
+// 	error_response.setBody("<h1>404 Not Found</h1>");
+// 	error_response.addHeader("Content-Type", "text/html");
+// 	error_response.setAliveKeep(false);
+
+// 	std::cout << "===== 404 CON BODY =====" << std::endl;
+// 	std::cout << error_response.build();
+// 	std::cout << "\n\n";
+
+// 	// Respuesta correcta sin contenido.
+// 	empty_response.setStatusCode(OK);
+// 	empty_response.setAliveKeep(false);
+
+// 	std::cout << "===== 200 SIN BODY =====" << std::endl;
+// 	std::cout << empty_response.build();
+// 	std::cout << "\n";
+
+// 	return (0);
+// }

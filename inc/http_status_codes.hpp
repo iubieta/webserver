@@ -44,6 +44,7 @@ enum e_status_code {
 	NOT_IMPLEMENTED			= 501,
 	BAD_GATEWAY				= 502,
 	SERVICE_UNAVAILABLE		= 503,
+    GATEWAY_TIMEOUT         = 504,
 	VERSION_NOT_SUPPORTED	= 505
 };
 
