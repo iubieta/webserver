@@ -70,6 +70,7 @@ private:
 
 	int		handleSocketEvent(epoll_event &event);
 	int 	handleConnectionEvent(epoll_event &event);
+    void    handleCgiEvent(epoll_event &event);
 	void timeConnections();
 
 	int processConnections();

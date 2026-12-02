@@ -521,6 +521,33 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 	return 0;
 }
 
+void ServerCore::handleCgiEvent(epoll_event &event)
+{
+    const EventToken token = event.data.u64;
+    const uint32_t flags = event.events;
+
+    LOG_DEBUG("ServerCore: CGI event received ->"
+        << " token: " << token
+        << " flags: " << flags);
+
+    CgiManager::DispatchResult result = cgi_.dispatchEvent(token, flags);
+    LOG_DEBUG("ServerCore: CGI event dispatched ->"
+        << " token: " << token
+        << " result: " << result);
+
+    // Defer CGI channel retirement to the maintenance phase.
+    if (result == CgiManager::CGI_DISPATCH_RETIRE)
+    {
+        LOG_DEBUG("ServerCore: CGI channel pending retirement ->"
+            << " token: " << token);
+    }
+    else if (result == CgiManager::CGI_DISPATCH_TERMINAL)
+    {
+        LOG_DEBUG("ServerCore: CGI execution reached terminal state ->"
+            << " token: " << token);
+    }
+}
+
 int ServerCore::processConnections()
 {
 	std::map<EventToken, Connection *>::const_iterator it;
@@ -664,7 +691,7 @@ int ServerCore::run()
 					handleConnectionEvent(events[i]);
 					break;
 				 case EP_CGI:
-				 	//handleConnectionEvent(events[i]);
+                    handleCgiEvent(events[i]);
 					break;
 			}
 			if (stop_requested == 1)
