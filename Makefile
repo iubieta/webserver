@@ -22,7 +22,7 @@ SRCS	:= 	main.cpp ServerCore.cpp \
 			ConfigParser.cpp LocationConfig.cpp ServerConfig.cpp \
 			ListeningSocket.cpp Buffer.cpp Connection.cpp HttpParser.cpp \
 			Request.cpp RequestLine.cpp OriginForm.cpp Headers.cpp AbsoluteForm.cpp \
-			Response.cpp HttpResponse.cpp Decision.cpp http_status_codes.cpp \
+			HttpResponse.cpp Decision.cpp http_status_codes.cpp \
 			mime_types.cpp file_utils.cpp ResponseBuilder.cpp \
 			path_utils.cpp Processor.cpp signal.cpp
 
