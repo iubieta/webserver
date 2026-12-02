@@ -3,6 +3,9 @@
 
 #include "../inc/Connection.hpp"
 #include "../inc/log_macros.hpp"
+#include "../inc/OriginForm.hpp"
+#include <vector>
+#include <map>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <sstream>
@@ -19,7 +22,7 @@ Connection::Connection(
 	id_(id), fd_(fd), info_(info), config_(config), cgi_(cgi),
 	closed_(false), last_activity_(time(NULL)), state_(READING_HEADERS), 
 	parser_(), request_(), processor_(config), decision_(), response_(),
-	last_io_error_(0), process_data_(false)
+	last_io_error_(0), process_data_(false), cgi_redirect_count_(0)
 {
 	std::ostringstream msg;
 	msg << "Connection: obj created (fd: " << fd_ << ")"; 
@@ -58,6 +61,109 @@ bool Connection::handleCgiStartResult(CgiManager::StartResult result)
     else
         decision_.setError(INTERNAL_ERROR);
     return false;
+}
+
+// Translate a failed CGI execution into an HTTP status code.
+e_status_code Connection::getCgiErrorStatus(CgiManager::ResultStatus status) const
+{
+    switch (status)
+    {
+        case CgiManager::CGI_RESULT_TIMEOUT:
+            return GATEWAY_TIMEOUT;
+
+        case CgiManager::CGI_RESULT_OUTPUT_LIMIT:
+            return BAD_GATEWAY;
+
+        case CgiManager::CGI_RESULT_GLOBAL_LIMIT:
+        case CgiManager::CGI_RESULT_MEMORY_ERROR:
+            return SERVICE_UNAVAILABLE;
+
+        default:
+            return INTERNAL_ERROR;
+    }
+}
+
+// Build an HTTP error response for a failed CGI request.
+void Connection::buildCgiErrorResponse(e_status_code status)
+{
+    decision_.setError(status);
+    response_ = builder_.execute(decision_);
+
+    std::string response = response_.build();
+
+    // HEAD responses must not contain a message body.
+    if (request_.getMethod() == "HEAD")
+    {
+        std::string::size_type pos = response.find("\r\n\r\n");
+
+        if (pos != std::string::npos)
+            response.erase(pos + 4);
+    }
+
+    write_buff_.append(response);
+    state_ = FINALIZAED;
+    process_data_ = true;
+}
+
+// Reprocess a local CGI redirect as an internal request.
+bool Connection::followCgiRedirect(const std::string& location)
+{
+    OriginForm target;
+    std::vector<std::string> tokens;
+    std::map<std::string, std::string> headers;
+
+    // Prevent infinite internal redirection loops.
+    if (cgi_redirect_count_ >= 5)
+    {
+        LOG_WARNING("Connection: CGI redirect limit reached -> id: " << id_);
+        return false;
+    }
+
+    // Validate the new request target.
+    if (location.size() > MAX_REQUEST_LINE_SIZE)
+        return false;
+
+    const std::string method = request_.getMethod() == "HEAD" ? "HEAD" : "GET";
+
+    tokens.push_back(method);
+    tokens.push_back(location);
+    tokens.push_back(HTTP_V1_1);
+
+    if (target.requestLine(tokens) != 0)
+        return false;
+
+    // Remove headers associated with the original request body.
+    headers = request_.getHeaders();
+    headers.erase("content-length");
+    headers.erase("content-type");
+    headers.erase("transfer-encoding");
+    headers.erase("content-encoding");
+    headers.erase("expect");
+    headers.erase("trailer");
+
+    // Prepare the redirected request.
+    ++cgi_redirect_count_;
+
+    request_.setRequest(location);
+    request_.setPath(target.getPath());
+    request_.setQuery(target.getQuery());
+    request_.setMethod(method);
+    request_.setBody("");
+    request_.setHeaders(headers);
+    request_.setStatus(OK);
+
+    // Resolve the new resource using the normal request processor.
+    decision_ = processor_.procRequest(request_);
+
+    state_ = RESPONDING;
+    process_data_ = true;
+
+    LOG_DEBUG("Connection: following local CGI redirect ->"
+        << " id: " << id_
+        << " location: " << location
+        << " count: " << cgi_redirect_count_);
+
+    return true;
 }
 
 // Public methods -------------------------------------------------------------
@@ -359,4 +465,55 @@ void	Connection::advance()
 		}
 		
 	}
+}
+
+// Accept and process a completed CGI result.
+bool Connection::acceptCgiResult(const CgiManager::CgiResult& result)
+{
+    CgiResponseParser parser;
+    CgiResponse cgi;
+
+    // Reject results that do not belong to this connection.
+    if (result.connectionId != id_ || state_ != WAITING_CGI || closed_)
+        return false;
+
+    LOG_DEBUG("Connection: CGI result received ->"
+        << " id: " << id_
+        << " status: " << result.status
+        << " output bytes: " << result.output.size());
+
+    // Handle failed CGI executions.
+    if (result.status != CgiManager::CGI_RESULT_SUCCESS)
+    {
+        buildCgiErrorResponse(getCgiErrorStatus(result.status));
+        return true;
+    }
+
+    // Validate and interpret the raw CGI output.
+    if (parser.parse(result.output, cgi) != CgiResponseParser::OK)
+    {
+        LOG_WARNING("Connection: invalid CGI response -> id: " << id_);
+        buildCgiErrorResponse(BAD_GATEWAY);
+        return true;
+    }
+
+    // Local redirects require internal request processing.
+    if (cgi.type == CgiResponse::LOCAL_REDIRECT)
+    {
+        if (!followCgiRedirect(cgi.location))
+            buildCgiErrorResponse(BAD_GATEWAY);
+        return true;
+    }
+
+    // Serialize the validated CGI response.
+    write_buff_.append(response_.buildCgi(cgi, request_.getMethod() == "HEAD"));
+
+    state_ = FINALIZAED;
+    process_data_ = true;
+
+    LOG_DEBUG("Connection: CGI response prepared ->"
+        << " id: " << id_
+        << " status: " << cgi.status);
+
+    return true;
 }

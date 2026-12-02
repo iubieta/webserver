@@ -314,6 +314,190 @@ bool ServerCore::registerCgiInterests()
     return true;
 }
 
+// Retire a completed CGI endpoint from the server event loop.
+bool ServerCore::retireCgiEndpoint(EventToken token, const CgiManager::EventBinding& binding)
+{
+    std::map<EventToken, Endpoint>::iterator it;
+
+    it = endpoints_.find(token);
+    // Verify that the endpoint exists in the server registry.
+    if (it == endpoints_.end())
+    {
+        LOG_WARNING("ServerCore: CGI endpoint not found ->"
+            << " token: " << token
+            << " connection id: " << binding.connectionId
+            << " fd: " << binding.fd);
+        return false;
+    }
+
+    const Endpoint& endpoint = it->second;
+    // Verify consistency between the endpoint and the CGI binding.
+    if (endpoint.type_ != EP_CGI ||
+        endpoint.fd_ != binding.fd ||
+        endpoint.conn_id_ != binding.connectionId ||
+        endpoint.channel_ != binding.channel)
+    {
+        LOG_WARNING("ServerCore: CGI endpoint mismatch ->"
+            << " token: " << token
+            << " connection id: " << binding.connectionId
+            << " fd: " << binding.fd
+            << " channel: " << binding.channel);
+        return false;
+    }
+
+    // Remove the descriptor from epoll before closing it.
+    if (deleteEvent(binding.fd) < 0)
+    {
+        const int error = errno;
+        if (error != ENOENT)
+        {
+            LOG_WARNING("ServerCore: CGI epoll retirement failed ->"
+                << " token: " << token
+                << " fd: " << binding.fd
+                << " errno: " << error
+                << " reason: " << strerror(error));
+            return false;
+        }
+        // The descriptor is already absent from this epoll instance.
+        LOG_DEBUG("ServerCore: CGI descriptor already removed ->"
+            << " token: " << token
+            << " fd: " << binding.fd);
+    }
+
+    // Retire the CGI binding and close its descriptor.
+    if (!cgi_.retireEvent(token))
+    {
+        LOG_WARNING("ServerCore: CGI binding retirement failed ->"
+            << " token: " << token
+            << " connection id: " << binding.connectionId
+            << " fd: " << binding.fd
+            << " channel: " << binding.channel);
+        return false;
+    }
+
+    // Remove the retired endpoint from the server registry.
+    endpoints_.erase(it);
+
+    LOG_DEBUG("ServerCore: CGI endpoint retired ->"
+        << " token: " << token
+        << " connection id: " << binding.connectionId
+        << " fd: " << binding.fd
+        << " channel: " << binding.channel);
+
+    return true;
+}
+
+// Retire all pending CGI endpoints from the server event loop.
+bool ServerCore::retireCgiEvents()
+{
+    EventToken token;
+    CgiManager::EventBinding binding;
+
+    // Process all pending CGI retirements.
+    while (cgi_.nextRetirement(token, binding))
+    {
+        if (!retireCgiEndpoint(token, binding))
+            return false;
+    }
+
+    return true;
+}
+
+// Supervise CGI processes and maintain their epoll registrations.
+bool ServerCore::maintainCgi()
+{
+    CgiManager::SupervisionResult result;
+
+    // Supervise children, timeouts and completed channels.
+    result = cgi_.tick();
+
+    // Retire completed channels even after a supervision error.
+    if (!retireCgiEvents())
+        return false;
+
+    if (result == CgiManager::CGI_SUPERVISION_ERROR)
+    {
+        LOG_WARNING("ServerCore: CGI supervision failed");
+        return false;
+    }
+
+    // Update processes after retiring their completed channels.
+    result = cgi_.tick();
+
+    if (result == CgiManager::CGI_SUPERVISION_ERROR)
+    {
+        LOG_WARNING("ServerCore: CGI supervision failed after retirement");
+        return false;
+    }
+
+    // Register newly available CGI channels.
+    if (!registerCgiInterests())
+        return false;
+
+    // Deliver completed CGI results to their connections.
+    if (!collectCgiResults())
+        return false;
+
+    return true;
+}
+
+// Collect completed CGI results from the CGI manager.
+bool ServerCore::collectCgiResults()
+{
+    unsigned long connectionId;
+
+    while (cgi_.nextReady(connectionId))
+    {
+        CgiManager::CgiResult result;
+
+        // Consume the completed CGI result.
+        if (!cgi_.takeResult(connectionId, result))
+        {
+            LOG_WARNING("ServerCore: failed to collect CGI result ->"
+                << " connection id: " << connectionId);
+            return false;
+        }
+
+        LOG_DEBUG("ServerCore: CGI result collected ->"
+            << " connection id: " << result.connectionId
+            << " status: " << result.status
+            << " output bytes: " << result.output.size());
+
+        // Find the connection that requested the CGI execution.
+        Connection* conn = findConnectionById(result.connectionId);
+        if (conn == NULL)
+        {
+            LOG_DEBUG("ServerCore: discarding CGI result ->"
+                << " connection no longer exists"
+                << " id: " << result.connectionId);
+            continue;
+        }
+        // Deliver the result to its owning connection.
+        if (!conn->acceptCgiResult(result))
+        {
+            LOG_WARNING("ServerCore: CGI result rejected ->"
+                << " connection id: " << result.connectionId);
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Find a client connection by its logical identifier.
+Connection* ServerCore::findConnectionById(unsigned long connectionId) const
+{
+    std::map<EventToken, Connection*>::const_iterator it;
+
+    for (it = conns_.begin(); it != conns_.end(); ++it)
+    {
+        if (it->second->getId() == connectionId)
+            return it->second;
+    }
+
+    return NULL;
+}
+
 int ServerCore::handleSocketEvent(epoll_event &event)
 {
 	//int	fd = event.data.fd;
@@ -521,6 +705,7 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 	return 0;
 }
 
+// Handle events associated with CGI endpoints.
 void ServerCore::handleCgiEvent(epoll_event &event)
 {
     const EventToken token = event.data.u64;
@@ -665,6 +850,15 @@ int ServerCore::run()
 			{
 				if (stop_requested)
 					continue;
+                #ifdef CGI_INTEGRATION_ENABLED
+                if (!maintainCgi())
+                    return -1;
+
+                processConnections();
+
+                if (!registerCgiInterests())
+                    return -1;
+                #endif
 				timeConnections();
 				continue;
 			}
@@ -701,7 +895,19 @@ int ServerCore::run()
 
 		if (stop_requested == 1)
 			continue;
+
+        #ifdef CGI_INTEGRATION_ENABLED
+        if (!maintainCgi())
+            return -1;
+        #endif
+
 		processConnections();
+
+        #ifdef CGI_INTEGRATION_ENABLED
+        // Register CGI channels created while processing connections.
+        if (!registerCgiInterests())
+            return -1;
+        #endif
 		timeConnections();
 		
 	}

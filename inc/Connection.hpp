@@ -12,6 +12,7 @@
 #include "Buffer.hpp"
 #include "CgiEnvironmentBuilder.hpp"
 #include "CgiManager.hpp"
+#include "CgiResponseParser.hpp"
 #include "HttpResponse.hpp"
 #include "Processor.hpp"
 #include "ResponseBuilder.hpp"
@@ -60,10 +61,13 @@ private:
 
 	int					last_io_error_;
 	bool				process_data_;
+    unsigned int        cgi_redirect_count_;
 
-    CgiManager::StartResult startCgi();
-    bool handleCgiStartResult(CgiManager::StartResult result);
-
+    CgiManager::StartResult     startCgi();
+    bool    handleCgiStartResult(CgiManager::StartResult result);
+    e_status_code   getCgiErrorStatus(CgiManager::ResultStatus status) const;
+    void    buildCgiErrorResponse(e_status_code status);
+    bool    followCgiRedirect(const std::string& location);
 	Connection(const Connection &other);
 	Connection& operator=(const Connection &other);
 
@@ -88,6 +92,7 @@ public:
 	void		updateLastActivity();
 	bool		getProcessData() const;
 	void		setProcessData(bool processData);
+    bool        acceptCgiResult(const CgiManager::CgiResult& result);
 
 	// State control
 	void		setState(e_conn_state state);

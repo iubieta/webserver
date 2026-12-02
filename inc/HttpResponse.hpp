@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 #include "http_status_codes.hpp"
+#include "CgiResponseParser.hpp"
 
 #ifndef DEF_SERVER_NAME 
 # define DEF_SERVER_NAME "webserver/0.1"
@@ -52,6 +53,7 @@ class HttpResponse
 	const std::string *getHeader(const std::string &key) const;
 
 	std::string build();
+    std::string buildCgi(const CgiResponse& cgi, bool head) const;
 
 };
 

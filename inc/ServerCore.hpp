@@ -63,6 +63,11 @@ private:
 	void	registerListener(EventToken tok, ListeningSocket *ls, ServerConfig* cfg);
 	void	registerConnection(EventToken tok, Connection *conn);
     bool    registerCgiInterests();
+    bool    retireCgiEndpoint(EventToken token, const CgiManager::EventBinding& binding);
+    bool    retireCgiEvents();
+    bool    maintainCgi();
+    bool    collectCgiResults();
+    Connection* findConnectionById(unsigned long connectionId) const;
 	void	cleanConnection(EventToken tok);
 	void	closeSockets();
 	void	closeConnections();
