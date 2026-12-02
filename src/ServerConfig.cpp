@@ -239,14 +239,14 @@ int ServerConfig::addErrorPage(const std::string &code, const std::string &page)
 }
 int ServerConfig::setAutoindex(const std::string &autoindex)
 {
-    if (autoindex.empty())
+	if (autoindex.empty())
         return -1;
 	else if (autoindex == "on")
     {
         autoindex_ = true;
         return 0;
     }
-    else if (autoindex == "off")
+	else if (autoindex == "off")
     {
         autoindex_ = false;
         return 0;
