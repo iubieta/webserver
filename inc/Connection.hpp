@@ -12,7 +12,6 @@
 #include "Buffer.hpp"
 #include "CgiEnvironmentBuilder.hpp"
 #include "CgiManager.hpp"
-#include "CgiResponseParser.hpp"
 #include "HttpResponse.hpp"
 #include "Processor.hpp"
 #include "ResponseBuilder.hpp"
@@ -71,7 +70,6 @@ private:
 	Connection& operator=(const Connection &other);
 
 public:
-	// TODO: add ServerConfig to the constructor
 	Connection(size_t id, int fd, ConnInfo info, 
 		const ServerConfig* config, CgiManager* cgi);
 	~Connection();

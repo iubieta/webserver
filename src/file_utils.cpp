@@ -2,8 +2,10 @@
 //------------------------------------------------------------------------------
 
 #include "../inc/file_utils.hpp"
+#include "../inc/log_macros.hpp"
 #include <cerrno>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -90,9 +92,10 @@ e_file_result writeToFile(const std::string& path, const std::string& in, bool& 
 	size_t written = 0;
 	while (written < size) {
 		ssize_t n = write(fd, data + written, size - written);
+		int err = errno;
 
 		if (n <= 0) {
-			// TODO: report error
+			LOG_DEBUG("FileUtils: write failed, " << strerror(err));
 			close(fd);
 			return FILE_ERROR;
 		}

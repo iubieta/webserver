@@ -91,7 +91,7 @@ Hello world!
 | 408  | Request Timeout  | idle client                       | Core            |
 | 411  | Length Required  | `Content-Length` missing when needed | Parser       |
 | 413  | Payload Too Large| body exceeds limit                | Parser          |
-| 415  | Unsupported Media Type | unsupported `Content-Type`  | TODO            |
+| 415  | Unsupported Media Type | unsupported `Content-Type`  | Parser            |
 | 431  | Request Header Fields Too Large | header size/count limit exceeded | Parser    |
 
 ### 5xx Server error
