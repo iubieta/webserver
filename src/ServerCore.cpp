@@ -87,7 +87,7 @@ int ServerCore::deleteEvent(int fd) {
 }
 
 void ServerCore::registerListener(EventToken tok, ListeningSocket *ls, ServerConfig* cfg) {
-    // Se inicializa los atributos de endpoint, para que evitar comportamientos indefinidos.
+    // Init endpoint parameters to avoid undefined behaviours
 	Endpoint ep = {};
 	ep.type_ = EP_LISTENER;
 	ep.fd_ = ls->getFd();
@@ -116,13 +116,6 @@ void ServerCore::initSockets() {
 			continue;
 		}
 		
-		// Add the socket to epoll monitoring
-		// struct epoll_event	event;
-		// memset(&event, 0, sizeof(event));
-		// event.events = EPOLLIN;
-		// event.data.fd = ls->getFd();
-		// if (epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, event.data.fd, &event) < 0) {
-
         // Prevent event token reuse after counter overflow.
         if (next_event_tok_ == std::numeric_limits<EventToken>::max())
         {
@@ -652,7 +645,7 @@ int ServerCore::handleSocketEvent(epoll_event &event)
 		saved_error = errno;
 		LOG_WARNING("ServerCore: accept failed, " << strerror(saved_error));
 
-		// No siempre hay un cliente disponible cuando llegamos a accept().
+		// Client may have closed connection when we reach accept
 		if (saved_error == EAGAIN || saved_error == EWOULDBLOCK
 			|| saved_error == EINTR)
 			return 0;
@@ -771,8 +764,6 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 				return 0;
 			}
 
-			// Política actual: sin respuesta pendiente, cerramos.
-			// No completamos una petición truncada usando EOF.
 			cleanConnection(token);
 			return 0;
 		}
@@ -801,9 +792,6 @@ int ServerCore::handleConnectionEvent(epoll_event &event)
 
 		if (io_bytes == 0 && conn->wantsWrite())
 		{
-			// No es una respuesta completada ni una confirmación de
-			// desconexión. Cerramos por política para evitar repetir
-			// indefinidamente una escritura sin progreso.
 			// LOG_WARNING("ServerCore: send made no progress");
 			cleanConnection(token);
 			return -1;
