@@ -4,7 +4,9 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <netinet/in.h>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <sys/epoll.h>
@@ -199,6 +201,117 @@ void ServerCore::registerConnection(EventToken token, Connection* conn) {
 	
 	endpoints_.insert(std::pair<EventToken, Endpoint>(token, ep));
 	conns_.insert(std::pair<EventToken, Connection*>(token, conn));
+}
+
+// Register pending CGI interests in the server event loop.
+// Return false on unrecoverable registration errors.
+bool ServerCore::registerCgiInterests()
+{
+    CgiManager::EventInterest   interest;
+    bool                        inserted;
+
+    while (cgi_.nextPendingInterest(interest))
+    {
+        // Prevent the event token counter from wrapping around.
+        if (next_event_tok_ == std::numeric_limits<EventToken>::max())
+        {
+            LOG_WARNING("ServerCore: event token counter exhausted");
+            if (!cgi_.failRegistration(interest.connectionId))
+                LOG_WARNING("ServerCore: failed to mark CGI registration error");
+            return false;
+        }
+        EventToken token = ++next_event_tok_;
+
+        CgiManager::BindResult result = cgi_.bindEvent(token, interest.connectionId, interest.channel);
+
+        if (result != CgiManager::CGI_BIND_OK)
+        {
+            LOG_WARNING("ServerCore: CGI event binding failed ->"
+                << " token: " << token
+                << " result: " << result);
+            if (!cgi_.failRegistration(interest.connectionId))
+            {
+                LOG_WARNING("ServerCore: failed to mark CGI registration error");
+                return false;
+            }
+            // Continue after a recoverable binding failure.
+            if (result == CgiManager::CGI_BIND_MEMORY_ERROR)
+                continue;
+            return false;
+        }
+
+        // Build the CGI endpoint using the pending interest.
+        Endpoint ep = {};
+
+        ep.type_ = EP_CGI;
+        ep.fd_ = interest.fd;
+        ep.conn_id_ = interest.connectionId;
+        ep.channel_ = interest.channel;
+
+        // Insert the endpoint without overwriting an existing token.
+        try
+        {
+            inserted = endpoints_.insert(std::make_pair(token, ep)).second;
+        }
+        catch (const std::bad_alloc&)
+        {
+            if (!cgi_.registrationFailed(token))
+                return false;
+
+            continue;
+        }
+        if (!inserted)
+        {
+            if (!cgi_.registrationFailed(token))
+                LOG_WARNING("ServerCore: CGI binding rollback failed");
+
+            LOG_WARNING("ServerCore: CGI endpoint insertion failed ->"
+                << " token: " << token);
+
+            return false;
+        }
+
+        // Register the CGI descriptor in the server epoll instance.
+        if (createEvent(interest.fd, token, interest.flags) < 0)
+        {
+            const int error = errno;
+
+            LOG_WARNING("ServerCore: CGI epoll registration failed ->"
+                << " token: " << token
+                << " fd: " << interest.fd
+                << " errno: " << error
+                << " reason: " << strerror(error));
+            // Preserve the binding if the descriptor is already registered.
+            if (error == EEXIST)
+            {
+                if (!cgi_.failRegistration(interest.connectionId))
+                    LOG_WARNING("ServerCore: failed to mark CGI registration error");
+                return false;
+            }
+            // Roll back the binding when no epoll registration was created.
+            if (!cgi_.registrationFailed(token))
+            {
+                LOG_WARNING("ServerCore: CGI binding rollback failed");
+                return false;
+            }
+            endpoints_.erase(token);
+
+            // Continue after a recoverable epoll resource failure.
+            if (error == ENOMEM || error == ENOSPC)
+                continue;
+
+            return false;
+        }
+
+        LOG_DEBUG("ServerCore: CGI interest registered ->"
+            << " token: " << token
+            << " connection id: " << interest.connectionId
+            << " channel: " << interest.channel
+            << " fd: " << interest.fd
+            << " mask: " << interest.flags
+        );
+    }
+    return true;
 }
 
 int ServerCore::handleSocketEvent(epoll_event &event)

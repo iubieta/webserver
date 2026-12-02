@@ -62,6 +62,7 @@ private:
 	void	initSockets();
 	void	registerListener(EventToken tok, ListeningSocket *ls, ServerConfig* cfg);
 	void	registerConnection(EventToken tok, Connection *conn);
+    bool    registerCgiInterests();
 	void	cleanConnection(EventToken tok);
 	void	closeSockets();
 	void	closeConnections();
