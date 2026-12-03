@@ -161,7 +161,7 @@ if __name__ == '__main__':
         probe.bind(('127.0.0.1', port))
     log_path = root / 'tests/CGI/integration-server.log'
     with log_path.open('w') as log:
-        server = subprocess.Popen([str(root/'webserv'), 'tests/CGI/cgi_http.conf'], stdout=log, stderr=subprocess.STDOUT)
+        server = subprocess.Popen([str(root/'webserv'), 'config/cgi_http.conf'], stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 8
             while True:
