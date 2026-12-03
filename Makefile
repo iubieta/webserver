@@ -14,6 +14,13 @@ $(error LOG_LEVEL inválido: '$(LOG_LEVEL)'. Usa: $(VALID_LOG_LEVELS))
 endif
 CPPFLAGS	+= -DLOG_LEVEL=$(LOG_LEVEL)
 
+# Enable CGI integration with the server event loop.
+CGI_INTEGRATION ?= 1
+
+ifeq ($(CGI_INTEGRATION),1)
+CPPFLAGS += -DCGI_INTEGRATION_ENABLED
+endif
+
 SRC_DIR		:= src
 OBJ_DIR		:= obj
 
