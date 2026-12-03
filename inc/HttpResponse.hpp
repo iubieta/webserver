@@ -57,7 +57,8 @@ class HttpResponse
 	bool	getIsHead() const;
 
 	std::string build();
-    std::string buildCgi(const CgiResponse& cgi, bool head) const;
+    std::string buildCgi(CgiResponse& cgi, bool head) const;
+    void		applyCgi(const CgiResponse& cgi);
 
 };
 

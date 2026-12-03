@@ -198,24 +198,32 @@ HttpResponse ResponseBuilder::execute(Decision& data) const {
 	res.setWholeStatus(data.getStatus());
 	switch (data.getHandler()) {
 		case READ_FILE:
+			LOG_DEBUG("Builder: reading file");
 			readFile(data, res);
 			break;
 		case WRITE_FILE:
+			LOG_DEBUG("Builder: writing file");
+			readFile(data, res);
 			writeFile(data, res);
 			break;
 		case REMOVE_FILE:
+			LOG_DEBUG("Builder: removing file");
 			removeFile(data, res);
 			break;
 		case LIST_DIR:
+			LOG_DEBUG("Builder: listing directory");
 			listDir(data, res);
 			break;
 		case REDIRECTION:
+			LOG_DEBUG("Builder: redirecting");
 			redirect(data, res);
 			break;
 		case ERROR_PAGE:
+			LOG_DEBUG("Builder: searching error page");
 			errorHandler(data, res);
 			break;
 		default:
+			LOG_DEBUG("Builder: no handler found");
 			break;
 	}
 	return res;

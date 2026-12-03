@@ -130,7 +130,7 @@ void CgiProcess::markStdinClosed() {
         stdin_closed_ = true;
 }
 
-// Use subtraction to avoid overflow when enforcing the 10 MiB limit.
+// Use subtraction to avoid overflow when enforcing the output size limit.
 CgiProcess::OutputResult CgiProcess::appendOutput(const char* bytes, std::size_t length) {
     if (state_ != CGI_RUNNING || stdout_eof_ || (bytes == NULL && length != 0))
         return CGI_OUTPUT_INVALID_STATE;

@@ -724,9 +724,9 @@ int	ConfigParse::normalizeConfigurationFile(ServerConfig &server)
 	it = server.getLocations().begin();
 	for (; it != server.getLocations().end(); ++it)
 	{
-		if (!it->getCgiHandlers().empty()
-			&& (it->getAliasSet() || it->getReturnSet()))
-			return (-1);
+		// if (!it->getCgiHandlers().empty()
+		// 	&& (it->getAliasSet() || it->getReturnSet()))
+		// 	return (-1);
 		if (!it->getAliasSet() && !it->getRootSet()
 			&& !it->getReturnSet())
 		{
@@ -734,7 +734,7 @@ int	ConfigParse::normalizeConfigurationFile(ServerConfig &server)
 				return (-1);
 			it->setRoot(server.getRoot());
 		}
-		if (!it->getCgiHandlers().empty() && it->getRoot().empty())
+		if (!it->getCgiHandlers().empty() && it->getRoot().empty() && !it->getAliasSet())
 			return (-1);
 		if (!it->getClientMaxbodySet())
 			it->setClientMax(server.getClientMaxBody());

@@ -173,13 +173,27 @@ CgiEnvironmentBuilder::Error CgiEnvironmentBuilder::build(const Request& request
         const ServerConfig& server = *decision.getServerConfig();
         std::ostringstream port;
         port << server.getListen();
+
+        // The CGI reference tester compares PATH_INFO with the path component
+        // of REQUEST_URI, so both must describe the full request target.
+        std::string request_uri = request.getRequest();
+        if (request_uri.empty()) {
+            request_uri = request.getPath();
+            const std::string raw_query = cgiRawQuery(request);
+            if (!raw_query.empty())
+                request_uri += "?" + raw_query;
+        }
+        const std::string path_info = request.getPath();
+
         // Core CGI meta-variables, independent of incoming HTTP_* headers.
         struct Pair { const char* name; std::string value; };
         const Pair vars[] = {
             {"GATEWAY_INTERFACE", "CGI/1.1"},
             {"SERVER_PROTOCOL", request.getVersion()},
             {"REQUEST_METHOD", request.getMethod()},
+            {"REQUEST_URI", request_uri},
             {"SCRIPT_NAME", decision.getCgiScriptName()},
+            {"PATH_INFO", path_info},
             {"QUERY_STRING", cgiRawQuery(request)},
             {"SERVER_NAME", server.getServerName()},
             {"SERVER_PORT", port.str()},
@@ -194,19 +208,14 @@ CgiEnvironmentBuilder::Error CgiEnvironmentBuilder::build(const Request& request
             }
         }
 
-        // PATH_TRANSLATED is meaningful only when PATH_INFO is present.
-        if (!decision.getCgiPathInfo().empty()) {
-            Error err = add("PATH_INFO", decision.getCgiPathInfo());
+        // PATH_TRANSLATED is meaningful only when extra path info is present.
+        if (!decision.getCgiPathInfo().empty()
+            && !decision.getCgiPathTranslated().empty()) {
+            const Error err = add("PATH_TRANSLATED",
+                decision.getCgiPathTranslated());
             if (err != CGI_ENV_OK) {
                 clear();
                 return err;
-            }
-            if (!decision.getCgiPathTranslated().empty()) {
-                err = add("PATH_TRANSLATED", decision.getCgiPathTranslated());
-                if (err != CGI_ENV_OK) {
-                    clear();
-                    return err;
-                }
             }
         }
 

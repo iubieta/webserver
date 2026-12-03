@@ -871,6 +871,7 @@ int ServerCore::processConnections()
 
 			if (conn->getState() == FINALIZAED)
 			{
+				conn->advance();
 				if (modifyEvent(conn->getFd(), token, EPOLLOUT) < 0)
 				{
 					cleanConnection(token);

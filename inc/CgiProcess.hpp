@@ -46,7 +46,7 @@ public:
         CGI_IO_INVALID
     };
 
-    static const std::size_t MAX_OUTPUT_BYTES = 10u * 1024u * 1024u;
+    static const std::size_t MAX_OUTPUT_BYTES = 100u * 1024u * 1024u;
 
     CgiProcess();
     ~CgiProcess();

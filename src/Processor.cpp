@@ -132,9 +132,12 @@ bool Processor::setCgiHandlerIfConfigured(const std::string& disk_path,
         return false;
 
     const std::string extension = disk_path.substr(dot);
+	LOG_DEBUG("Processor: cgi extension -> " << extension);
     const std::string* interpreter = cfg.getCgiInterprete(extension);
-    if (interpreter == NULL)
+    if (interpreter == NULL) {
         return false;
+	}
+	LOG_DEBUG("Processor: cgi interpreter -> " << *interpreter);
 
     decision.setCgiInterpreter(*interpreter);
     decision.setHandler(CGI);
@@ -287,6 +290,17 @@ Decision Processor::procRequest(const Request& req) {
                         res.setError(BAD_REQUEST);
                     return res;
                 }
+				// Any target with a configured CGI extension must answer
+				// POST by running the interpreter, even if the script file
+				// does not exist on disk yet.
+				if (req.getMethod() == "POST"
+					&& setCgiHandlerIfConfigured(disk_path, *cfg, res)) {
+					res.setCgiScriptName(target);
+					LOG_DEBUG("Processor: POST to missing CGI script -> CGI");
+					if (hasEncodedSlash(req.getPath()))
+						res.setError(BAD_REQUEST);
+					return res;
+				}
 				// Post method -> Create file
 				if (req.getMethod() == "POST") {
 					res.setHandler(WRITE_FILE);
@@ -393,6 +407,7 @@ Decision Processor::procRequest(const Request& req) {
 	else if (S_ISREG(stat_buf.st_mode)) {
 		LOG_DEBUG("Processor: path corresponds to a regular file");
         if (setCgiHandlerIfConfigured(disk_path, *cfg, res)) {
+			LOG_DEBUG("Processor: cgi configured, calling cgi handler"); 
             res.setCgiScriptName(target);
             if (hasEncodedSlash(req.getPath()))
                 res.setError(BAD_REQUEST);

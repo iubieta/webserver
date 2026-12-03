@@ -4,6 +4,7 @@
 #include "../inc/Connection.hpp"
 #include "../inc/log_macros.hpp"
 #include "../inc/OriginForm.hpp"
+#include <string>
 #include <vector>
 #include <map>
 #include <sys/socket.h>
@@ -379,6 +380,13 @@ void	Connection::advance()
 					<< request_.getVersion() << " "
 					<< "---"
 				);
+				LOG_INFO("--- HEADERS: ");
+				std::map<std::string, std::string> heads(request_.getHeaders());
+				std::map<std::string, std::string>::iterator it = heads.begin();
+				std::map<std::string, std::string>::iterator ite = heads.end();
+				for (; it != ite; ++it) {
+					LOG_INFO("--- " << it->first << ": " << it->second);
+				}
 				state_ = PROCESSING;
 				LOG_DEBUG("Connection: switched to PROCESSING state");
 			}
@@ -445,6 +453,15 @@ void	Connection::advance()
 				<< response_.getReasonPhrase() << " "
 				<< "---"
 			);
+			LOG_INFO("--- HEADERS: ");
+			std::map<std::string, std::string> heads(response_.getHeaders());
+			std::map<std::string, std::string>::iterator it = heads.begin();
+			std::map<std::string, std::string>::iterator ite = heads.end();
+			for (; it != ite; ++it) {
+				LOG_INFO("--- " << it->first << ": " << it->second);
+			}
+			LOG_INFO("--- BODY: ");
+			LOG_INFO("--- " << response_.getBody());
 			response_.setIsHead(request_.getMethod() == "HEAD");
 			write_buff_.append(response_.build());
 			state_ = FINALIZAED;
@@ -458,6 +475,23 @@ void	Connection::advance()
         }
 		case FINALIZAED: 
 		{
+			LOG_DEBUG("Connection: response generated");
+			LOG_INFO("--- RESPONSE: "
+				<< response_.getVersion() << " "
+				<< response_.getStatusCode() << " "
+				<< response_.getReasonPhrase() << " "
+				<< "---"
+			);
+			LOG_INFO("--- HEADERS: ");
+			std::map<std::string, std::string> heads(response_.getHeaders());
+			std::map<std::string, std::string>::iterator it = heads.begin();
+			std::map<std::string, std::string>::iterator ite = heads.end();
+			for (; it != ite; ++it) {
+				LOG_INFO("--- " << it->first << ": " << it->second);
+			}
+			LOG_INFO("--- BODY: ");
+			LOG_INFO("--- " << response_.getBody());
+			response_.setIsHead(request_.getMethod() == "HEAD");
 			break;
 		}
 		
@@ -502,7 +536,11 @@ bool Connection::acceptCgiResult(const CgiManager::CgiResult& result)
         return true;
     }
 
+    // Keep the connection response in sync with the validated CGI result.
+    response_.applyCgi(cgi);
+
     // Serialize the validated CGI response.
+	LOG_INFO("CGI RESPONSE: " << response_.buildCgi(cgi, request_.getMethod() == "HEAD"));
     write_buff_.append(response_.buildCgi(cgi, request_.getMethod() == "HEAD"));
 
     state_ = FINALIZAED;

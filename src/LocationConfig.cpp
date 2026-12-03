@@ -1,4 +1,5 @@
 #include "../inc/LocationConfig.hpp"
+#include "../inc/log_macros.hpp"
 #include <sstream>
 #include <iostream>
 #include <limits>
@@ -385,6 +386,9 @@ const std::string *LocationConfig::getCgiInterprete(const std::string &extension
 
 	if(it != cgi_handlers_.end())
 		return &(it->second);
+	LOG_WARNING("Processor: cgi handler not found ->"
+		<< " extension: " << extension;
+	);
 	return NULL;
 }
 
@@ -392,6 +396,10 @@ int	LocationConfig::addCgiHandler(const std::string &extension,
 		const std::string &path)
 {
 	struct stat	info;
+	LOG_DEBUG("LocationConfig: adding cgi handler ->"
+		<< "extension: " << extension
+		<< "interpreter: " << path
+	);
 
 	if (extension.empty() || path.empty())
 		return (-1);

@@ -7,7 +7,7 @@
 HttpResponse::HttpResponse():
 			version_("HTTP/1.1"),
 			status_code_(OK),
-			reason_phrase_("ok"),
+			reason_phrase_("OK"),
 			headers_(),
 			keep_alive_(false),
 			body_(""),
@@ -224,8 +224,54 @@ std::string HttpResponse::build()
 	return response.str();
 }
 
+// Copy a validated CGI response into this object so getters and logs match
+// the HTTP output produced by buildCgi.
+void HttpResponse::applyCgi(const CgiResponse& cgi)
+{
+    CgiResponse::Headers::const_iterator it;
+    bool hasDate = false;
+    bool hasServer = false;
+
+    version_ = HTTP_V1_1;
+    status_code_ = static_cast<e_status_code>(cgi.status);
+    if (cgi.reason.empty())
+        reason_phrase_ = getStatusMessage(status_code_);
+    else
+        reason_phrase_ = cgi.reason;
+    body_ = cgi.body;
+    keep_alive_ = false;
+
+    headers_.clear();
+
+    for (it = cgi.headers.begin(); it != cgi.headers.end(); ++it)
+    {
+        if (it->first == "date")
+            hasDate = true;
+        if (it->first == "server")
+            hasServer = true;
+
+        // HTTP framing is controlled by the server.
+        if (it->first == "content-length" || it->first == "connection" ||
+            it->first == "transfer-encoding")
+            continue;
+
+        addHeader(it->first, it->second);
+    }
+
+    if (!hasDate)
+        addHeader("date", getCurrentHttpDate());
+
+    if (!hasServer)
+        addHeader("server", DEF_SERVER_NAME);
+
+    if (cgi.status != 204 && cgi.status != 304)
+        addHeader("content-length", sizetoString(cgi.body.size()));
+
+    addHeader("Connection", "close");
+}
+
 // Serialize a validated CGI response into an HTTP response.
-std::string HttpResponse::buildCgi(const CgiResponse& cgi, bool head) const
+std::string HttpResponse::buildCgi(CgiResponse& cgi, bool head) const
 {
     std::ostringstream response;
     CgiResponse::Headers::const_iterator it;
