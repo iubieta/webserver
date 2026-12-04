@@ -7,6 +7,8 @@
 #include <vector>
 #include <sstream>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "../inc/Processor.hpp"
 #include "../inc/path_utils.hpp"
@@ -80,6 +82,107 @@ int methodSwitch(const std::string& method)
 	return 0;
 }
 
+// Check the undecoded request path, not the normalized CGI target.
+bool Processor::hasEncodedSlash(const std::string& raw_path) const
+{
+    for (std::string::size_type i = 0; i + 2 < raw_path.size(); ++i) {
+        if (raw_path[i] == '%' && raw_path[i + 1] == '2'
+            && (raw_path[i + 2] == 'F' || raw_path[i + 2] == 'f'))
+            return true;
+    }
+    return false;
+}
+
+// Fail closed on symbolic links at any component, including the document root.
+// This is a routing-time check, NOT an atomic guarantee against concurrent
+// filesystem replacement before a later execve(path).
+bool Processor::cgiScriptPathAllowed(const std::string& disk_path) const
+{
+    if (disk_path.empty() || disk_path[0] != '/')
+        return false;
+    std::string::size_type start = 1;
+    while (start < disk_path.size()) {
+        const std::string::size_type end = disk_path.find('/', start);
+        const bool last = end == std::string::npos;
+        const std::string prefix = last ? disk_path : disk_path.substr(0, end);
+        const int flags = O_RDONLY | O_NONBLOCK | O_NOFOLLOW | (last ? 0 : O_DIRECTORY);
+        const int fd = open(prefix.c_str(), flags);
+        if (fd < 0)
+            return false;
+        close(fd);
+        if (last)
+            return true;
+        start = end + 1;
+        if (start == disk_path.size())
+            return false;
+    }
+    return false;
+}
+
+bool Processor::setCgiHandlerIfConfigured(const std::string& disk_path,
+    const LocationConfig& cfg, Decision& decision) const
+{
+    const std::string::size_type slash = disk_path.find_last_of('/');
+    const std::string::size_type filename_start = (slash == std::string::npos) ? 0 : slash + 1;
+    const std::string::size_type dot = disk_path.find_last_of('.');
+
+    // A dot in a parent directory or at the start of a hidden filename
+    // does not identify a file extension.
+    if (dot == std::string::npos || dot <= filename_start)
+        return false;
+
+    const std::string extension = disk_path.substr(dot);
+    const std::string* interpreter = cfg.getCgiInterprete(extension);
+    if (interpreter == NULL)
+        return false;
+
+    decision.setCgiInterpreter(*interpreter);
+    decision.setHandler(CGI);
+    return true;
+}
+
+// Keep the existing root + URI mapping used by Processor.
+std::string Processor::joinRootAndUri(const std::string& root,
+    const std::string& uri) const
+{
+    if (!root.empty() && root[root.size() - 1] == '/' && !uri.empty() && uri[0] == '/')
+        return root.substr(0, root.size() - 1) + uri;
+    return root + uri;
+}
+
+// Resolve a CGI script embedded in a longer URI (RFC 3875 PATH_INFO).
+// Only candidates in the already-selected location are eligible: a suffix
+// must never change the routing, allowed methods or CGI interpreter policy.
+bool Processor::resolveCgiPathInfo(const std::string& target,
+    const LocationConfig& cfg, Decision& decision) const
+{
+    std::string::size_type boundary = target.rfind('/');
+    const std::string root = PathUtils::resolveRoot(&cfg, serv_cfg_);
+
+    while (boundary != std::string::npos && boundary > 0) {
+        const std::string script_uri = target.substr(0, boundary);
+        if (PathUtils::findLocation(script_uri, *serv_cfg_) == &cfg) {
+            const std::string script_disk = joinRootAndUri(root, script_uri);
+            struct stat candidate_stat;
+            if (stat(script_disk.c_str(), &candidate_stat) == 0
+                && S_ISREG(candidate_stat.st_mode)
+                && setCgiHandlerIfConfigured(script_disk, cfg, decision)) {
+                const std::string info = target.substr(boundary);
+                decision.setDiskPath(script_disk);
+                decision.setCgiScriptName(script_uri);
+                decision.setCgiPathInfo(info);
+                // PATH_TRANSLATED is a URI-to-filesystem translation of
+                // PATH_INFO, not a suffix appended to the script filename.
+                const LocationConfig* info_cfg = PathUtils::findLocation(info, *serv_cfg_);
+                decision.setCgiPathTranslated(joinRootAndUri(
+                    PathUtils::resolveRoot(info_cfg, serv_cfg_), info));
+                return true;
+            }
+        }
+        boundary = script_uri.rfind('/');
+    }
+    return false;
+}
 
 // Public methods --------------------------------------------------------------
 Decision Processor::procRequest(const Request& req) {
@@ -177,6 +280,13 @@ Decision Processor::procRequest(const Request& req) {
 			case ENOTDIR:
 				// FALLTHROUGH
 			case ENOENT : // File not found
+                // A URI may have PATH_INFO after an existing CGI script.
+                // Try that before treating POST as a new static file.
+                if (resolveCgiPathInfo(target, *cfg, res)) {
+                    if (hasEncodedSlash(req.getPath()))
+                        res.setError(BAD_REQUEST);
+                    return res;
+                }
 				// Post method -> Create file
 				if (req.getMethod() == "POST") {
 					res.setHandler(WRITE_FILE);
@@ -228,6 +338,12 @@ Decision Processor::procRequest(const Request& req) {
 						if (stat(index_file.c_str(), &stat_buf) != -1
 							&& S_ISREG(stat_buf.st_mode)) {
 							res.setDiskPath(index_file);
+                            if (setCgiHandlerIfConfigured(index_file, *cfg, res)) {
+                                res.setCgiScriptName(target + indexs[i]);
+                                if (hasEncodedSlash(req.getPath()))
+                                    res.setError(BAD_REQUEST);
+                                return res;
+                            }
 							res.setHandler(READ_FILE);
 							LOG_DEBUG("Processor: index file found -> path: "
 								<< disk_path);
@@ -274,8 +390,16 @@ Decision Processor::procRequest(const Request& req) {
 		}
 	}
 	// When target is an accesible file
-	else if (S_ISREG(stat_buf.st_mode)) {
+	else if (S_ISREG(stat_buf.st_mode)) 
+	{
 		LOG_DEBUG("Processor: path corresponds to a regular file");
+
+        if (setCgiHandlerIfConfigured(disk_path, *cfg, res)) {
+            res.setCgiScriptName(target);
+            if (hasEncodedSlash(req.getPath()))
+                res.setError(BAD_REQUEST);
+            return res;
+        }
 		switch (methodSwitch(req.getMethod())) 
 		{
 			case 4: //HEAD

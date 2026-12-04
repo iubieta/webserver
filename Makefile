@@ -14,6 +14,13 @@ $(error LOG_LEVEL inválido: '$(LOG_LEVEL)'. Usa: $(VALID_LOG_LEVELS))
 endif
 CPPFLAGS	+= -DLOG_LEVEL=$(LOG_LEVEL)
 
+# Enable CGI integration with the server event loop.
+CGI_INTEGRATION ?= 1
+
+ifeq ($(CGI_INTEGRATION),1)
+CPPFLAGS += -DCGI_INTEGRATION_ENABLED
+endif
+
 SRC_DIR		:= src
 OBJ_DIR		:= obj
 
@@ -24,7 +31,9 @@ SRCS	:= 	main.cpp ServerCore.cpp \
 			Request.cpp RequestLine.cpp OriginForm.cpp Headers.cpp AbsoluteForm.cpp \
 			HttpResponse.cpp Decision.cpp http_status_codes.cpp \
 			mime_types.cpp file_utils.cpp ResponseBuilder.cpp \
-			path_utils.cpp Processor.cpp signal.cpp
+			path_utils.cpp Processor.cpp signal.cpp \
+			CgiEnvironmentBuilder.cpp CgiExecArguments.cpp CgiLaunchData.cpp \
+			CgiManager.cpp CgiProcess.cpp CgiResponseParser.cpp
 
 OBJS	:= $(SRCS:%.cpp=$(OBJ_DIR)/%.o)
 DEPS	:= $(OBJS:.o=.d)

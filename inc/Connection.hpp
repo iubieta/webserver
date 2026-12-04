@@ -10,6 +10,9 @@
 #include <sys/types.h>
 
 #include "Buffer.hpp"
+#include "CgiEnvironmentBuilder.hpp"
+#include "CgiManager.hpp"
+#include "CgiResponseParser.hpp"
 #include "HttpResponse.hpp"
 #include "Processor.hpp"
 #include "ResponseBuilder.hpp"
@@ -25,14 +28,20 @@ enum e_conn_state
 	PROCESSING,
 	READING_BODY,
 	RESPONDING,
+    WAITING_CGI,
 	FINALIZAED
 };
+
+typedef CgiEnvironmentBuilder::ConnectionInfo ConnInfo;
 
 class Connection {
 private:
 	// ServerCore related
+	size_t				id_;
 	int					fd_;
+	ConnInfo			info_;
 	const ServerConfig*		config_;
+	CgiManager*			cgi_;
 
 	bool				closed_;
 	Buffer				read_buff_;
@@ -51,19 +60,30 @@ private:
 
 	int					last_io_error_;
 	bool				process_data_;
+    unsigned int        cgi_redirect_count_;
 
+    CgiManager::StartResult     startCgi();
+    bool    handleCgiStartResult(CgiManager::StartResult result);
+    e_status_code   getCgiErrorStatus(CgiManager::ResultStatus status) const;
+    void    buildCgiErrorResponse(e_status_code status);
+    bool    followCgiRedirect(const std::string& location);
 	Connection(const Connection &other);
 	Connection& operator=(const Connection &other);
 
 public:
-
-	Connection(int fd, const ServerConfig* config);
+	
+	Connection(size_t id, int fd, ConnInfo info, 
+		const ServerConfig* config, CgiManager* cgi);
 	~Connection();
 
 	// Status control
-	int			getFd() const;
-	bool		isClosed() const;
-	bool		wantsWrite() const;
+	int					getFd() const;
+	size_t				getId() const;
+	CgiManager*			getCgi() const;
+	ConnInfo			getInfo() const;
+
+	bool		isClosed() const;	// Client closed the connection
+	bool		wantsWrite() const;	// There is data on the write buffer
 	time_t		getLastActivity() const;
 	void		disconnect();
 	double		getInactiveSeconds() const;
@@ -71,6 +91,7 @@ public:
 	void		updateLastActivity();
 	bool		getProcessData() const;
 	void		setProcessData(bool processData);
+    bool        acceptCgiResult(const CgiManager::CgiResult& result);
 
 	// State control
 	void		setState(e_conn_state state);

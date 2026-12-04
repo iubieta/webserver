@@ -23,5 +23,11 @@ int signalHandler()
         std::perror("sigaction");
         return -1;
     }
+    // Prevent broken pipes from terminating the server.
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR)
+    {
+        std::perror("signal");
+        return -1;
+    }
 	return 0;	
 }
