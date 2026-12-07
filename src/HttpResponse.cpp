@@ -231,11 +231,18 @@ std::string HttpResponse::buildCgi(const CgiResponse& cgi, bool head) const
     CgiResponse::Headers::const_iterator it;
     bool hasDate = false;
     bool hasServer = false;
+	std::string reason;
 
+	if (cgi.reason.empty())
+		reason = getStatusMessage(static_cast<e_status_code>(cgi.status));
+	else
+	{
+		reason = cgi.reason;
+	}
     // Build the HTTP status line.
     response << HTTP_V1_1 << " "
         << cgi.status << " "
-        << cgi.reason << "\r\n";
+        << reason << "\r\n";
 
     // Preserve the CGI response headers.
     for (it = cgi.headers.begin(); it != cgi.headers.end(); ++it)
